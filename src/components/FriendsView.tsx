@@ -1,0 +1,439 @@
+"use client";
+
+import React, { useMemo, useState } from "react";
+import {
+  Crown,
+  Eye,
+  EyeOff,
+  ShieldCheck,
+  UserMinus,
+  UserPlus,
+  Users,
+} from "lucide-react";
+import { useDailydex } from "@/lib/store/DailydexProvider";
+import { formatShortDate } from "@/lib/utils/date";
+import type { DailyEntry, UserProfile } from "@/types/dailydex";
+
+interface FriendsViewProps {
+  selectedDate: string;
+  onToast: (message: string) => void;
+}
+
+export function FriendsView({ selectedDate, onToast }: FriendsViewProps) {
+  const {
+    todayKey,
+    currentUser,
+    friends,
+    discoverableUsers,
+    entries,
+    gamesById,
+    spoilerShield,
+    setSpoilerShield,
+    addFriend,
+    removeFriend,
+    addFriendByHandle,
+  } = useDailydex();
+
+  const isToday = selectedDate === todayKey;
+  const dateLabel = formatShortDate(selectedDate);
+
+  const [handleInput, setHandleInput] = useState("");
+  const [revealedKeys, setRevealedKeys] = useState<Record<string, boolean>>({});
+
+  const circle: UserProfile[] = useMemo(
+    () => [currentUser, ...friends],
+    [currentUser, friends]
+  );
+
+  const circleIds = useMemo(() => new Set(circle.map((u) => u.id)), [circle]);
+
+  const dayEntries = useMemo(
+    () =>
+      entries.filter((e) => e.date === selectedDate && circleIds.has(e.userId)),
+    [entries, selectedDate, circleIds]
+  );
+
+  const myLoggedGameIdsToday = useMemo(
+    () =>
+      new Set(
+        dayEntries
+          .filter((e) => e.userId === currentUser.id)
+          .map((e) => e.gameId)
+      ),
+    [dayEntries, currentUser.id]
+  );
+
+  // Daily leaderboard across circle
+  const leaderboard = useMemo(() => {
+    return circle
+      .map((user) => {
+        const userEntries = dayEntries.filter((e) => e.userId === user.id);
+        const norms = userEntries
+          .map((e) => e.normalizedScore)
+          .filter((v): v is number => v !== null);
+        const avgIndex =
+          norms.length > 0
+            ? Math.round(norms.reduce((a, b) => a + b, 0) / norms.length)
+            : 0;
+        return {
+          user,
+          count: userEntries.length,
+          avgIndex,
+          entries: userEntries,
+        };
+      })
+      .sort((a, b) => b.count - a.count || b.avgIndex - a.avgIndex);
+  }, [circle, dayEntries]);
+
+  // Group entries by game for head-to-head comparison
+  const gamesComparison = useMemo(() => {
+    const byGame = new Map<string, DailyEntry[]>();
+    for (const entry of dayEntries) {
+      const list = byGame.get(entry.gameId);
+      if (list) list.push(entry);
+      else byGame.set(entry.gameId, [entry]);
+    }
+
+    return Array.from(byGame.entries())
+      .map(([gameId, list]) => {
+        const game = gamesById[gameId];
+        const sorted = [...list].sort((a, b) => {
+          if (a.outcome === "lost" && b.outcome !== "lost") return 1;
+          if (b.outcome === "lost" && a.outcome !== "lost") return -1;
+          if (a.scoreValue !== null && b.scoreValue !== null) {
+            return game?.lowerIsBetter
+              ? a.scoreValue - b.scoreValue
+              : b.scoreValue - a.scoreValue;
+          }
+          return (b.normalizedScore ?? 0) - (a.normalizedScore ?? 0);
+        });
+
+        // Award crown to ALL players tied for the best score
+        const winnerEntryIds = new Set<string>();
+        if (sorted.length > 1 && sorted[0].outcome !== "lost") {
+          const top = sorted[0];
+          for (const entry of sorted) {
+            if (entry.outcome === "lost") continue;
+            const tied =
+              top.scoreValue !== null && entry.scoreValue !== null
+                ? entry.scoreValue === top.scoreValue
+                : (entry.normalizedScore ?? 0) === (top.normalizedScore ?? 0);
+            if (tied) winnerEntryIds.add(entry.id);
+          }
+        }
+
+        return {
+          gameId,
+          game,
+          entries: sorted,
+          winnerEntryIds,
+        };
+      })
+      .sort((a, b) => b.entries.length - a.entries.length);
+  }, [dayEntries, gamesById]);
+
+  const handleAddSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    const res = addFriendByHandle(handleInput);
+    onToast(res.message);
+    if (res.ok) setHandleInput("");
+  };
+
+  return (
+    <div className="space-y-6">
+      {/* Header & Spoiler Shield */}
+      <section className="flex flex-col justify-between gap-4 rounded-2xl border border-white/8 bg-[#111622] p-5 md:flex-row md:items-center">
+        <div>
+          <div className="flex items-center gap-2">
+            <Users className="h-5 w-5 text-violet-400" />
+            <h1 className="text-lg font-bold text-white">
+              Friends Daily Board
+            </h1>
+            <span className="rounded-full bg-violet-500/15 px-2.5 py-0.5 text-xs font-medium text-violet-300">
+              {friends.length} {friends.length === 1 ? "friend" : "friends"}
+            </span>
+          </div>
+          <p className="mt-1 text-xs text-slate-400">
+            Compare scores head-to-head across every daily game played{" "}
+            {isToday ? "today" : `on ${dateLabel}`}.
+          </p>
+        </div>
+
+        <button
+          type="button"
+          onClick={() => setSpoilerShield(!spoilerShield)}
+          className={`inline-flex items-center gap-2 rounded-xl border px-3.5 py-2 text-xs font-medium transition ${
+            spoilerShield
+              ? "border-emerald-500/40 bg-emerald-500/15 text-emerald-200"
+              : "border-white/10 bg-white/5 text-slate-300 hover:bg-white/10"
+          }`}
+        >
+          <ShieldCheck className="h-4 w-4" />
+          Spoiler Shield: {spoilerShield ? "ON" : "OFF"}
+        </button>
+      </section>
+
+      <div className="grid gap-6 lg:grid-cols-12">
+        {/* Left: Leaderboard + Add Friends */}
+        <div className="space-y-4 lg:col-span-4">
+          <div className="rounded-2xl border border-white/8 bg-[#111622] p-4">
+            <h2 className="mb-3 text-xs font-semibold uppercase tracking-wider text-slate-400">
+              {isToday ? "Today's Standings" : `Standings — ${dateLabel}`}
+            </h2>
+            <div className="space-y-2.5">
+              {leaderboard.map((row, idx) => (
+                <div
+                  key={row.user.id}
+                  className={`flex items-center justify-between rounded-xl border p-3 ${
+                    row.user.isCurrentUser
+                      ? "border-emerald-500/35 bg-emerald-500/[0.08]"
+                      : "border-white/8 bg-white/[0.02]"
+                  }`}
+                >
+                  <div className="flex items-center gap-3">
+                    <span className="w-4 font-mono text-xs text-slate-500">
+                      {idx + 1}
+                    </span>
+                    <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-white/8 text-lg">
+                      {row.user.avatarEmoji}
+                    </span>
+                    <div>
+                      <div className="flex items-center gap-1.5 text-sm font-semibold text-white">
+                        {row.user.displayName}
+                        {row.user.isCurrentUser && (
+                          <span className="rounded bg-emerald-500/20 px-1.5 py-0.5 text-[10px] font-medium text-emerald-300">
+                            You
+                          </span>
+                        )}
+                      </div>
+                      <div className="text-[11px] text-slate-400">
+                        @{row.user.username} • {row.count} played
+                      </div>
+                    </div>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <div className="text-right">
+                      <div className="font-mono text-sm font-bold text-white">
+                        {row.avgIndex || "—"}
+                      </div>
+                      <div className="text-[10px] text-slate-500">avg idx</div>
+                    </div>
+                    {!row.user.isCurrentUser && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          removeFriend(row.user.id);
+                          onToast(`Removed ${row.user.displayName}`);
+                        }}
+                        title="Remove friend"
+                        className="rounded-lg p-1.5 text-slate-500 transition hover:bg-rose-500/15 hover:text-rose-300"
+                      >
+                        <UserMinus className="h-3.5 w-3.5" />
+                      </button>
+                    )}
+                  </div>
+                </div>
+              ))}
+            </div>
+          </div>
+
+          {/* Add Friend Card */}
+          <div className="rounded-2xl border border-white/8 bg-[#111622] p-4">
+            <h2 className="mb-2 text-xs font-semibold uppercase tracking-wider text-slate-400">
+              Add Friends
+            </h2>
+            <form onSubmit={handleAddSubmit} className="flex gap-2">
+              <input
+                type="text"
+                value={handleInput}
+                onChange={(e) => setHandleInput(e.target.value)}
+                placeholder="@username (try @alexr)"
+                className="flex-1 rounded-xl border border-white/10 bg-[#090b10] px-3 py-2 text-xs text-white placeholder:text-slate-500 focus:border-violet-500/60 focus:outline-none"
+              />
+              <button
+                type="submit"
+                className="inline-flex items-center gap-1 rounded-xl bg-violet-500 px-3 py-2 text-xs font-semibold text-white transition hover:bg-violet-400"
+              >
+                <UserPlus className="h-3.5 w-3.5" />
+                Add
+              </button>
+            </form>
+
+            {discoverableUsers.length > 0 && (
+              <div className="mt-3 space-y-2">
+                <p className="text-[11px] text-slate-500">Suggested friends</p>
+                {discoverableUsers.map((u) => (
+                  <div
+                    key={u.id}
+                    className="flex items-center justify-between rounded-xl border border-white/8 bg-white/[0.02] px-3 py-2"
+                  >
+                    <div className="flex items-center gap-2.5">
+                      <span className="text-lg">{u.avatarEmoji}</span>
+                      <div>
+                        <div className="text-xs font-semibold text-white">
+                          {u.displayName}
+                        </div>
+                        <div className="text-[11px] text-slate-400">
+                          @{u.username}
+                        </div>
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        addFriend(u.id);
+                        onToast(`Added ${u.displayName}!`);
+                      }}
+                      className="rounded-lg bg-white/8 px-2.5 py-1 text-xs font-medium text-slate-200 transition hover:bg-violet-500/25 hover:text-violet-200"
+                    >
+                      + Connect
+                    </button>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+        </div>
+
+        {/* Right: Head-to-Head Game Feed */}
+        <div className="space-y-4 lg:col-span-8">
+          <div className="flex items-center justify-between">
+            <h2 className="text-xs font-semibold uppercase tracking-wider text-slate-400">
+              {isToday ? "Head-to-Head Today" : `Head-to-Head — ${dateLabel}`} (
+              {gamesComparison.length}{" "}
+              {gamesComparison.length === 1 ? "game" : "games"})
+            </h2>
+            <span className="text-[11px] text-slate-500">
+              👑 marks {isToday ? "today's" : "the"} best score per game
+            </span>
+          </div>
+
+          {gamesComparison.length === 0 ? (
+            <div className="rounded-2xl border border-dashed border-white/12 bg-[#111622]/50 p-10 text-center text-sm text-slate-400">
+              No scores logged by you or your friends for this date yet.
+            </div>
+          ) : (
+            <div className="grid gap-4 sm:grid-cols-2">
+              {gamesComparison.map(({ gameId, game, entries: gEntries, winnerEntryIds }) => {
+                const iPlayed = myLoggedGameIdsToday.has(gameId);
+                return (
+                  <div
+                    key={gameId}
+                    className="rounded-2xl border border-white/8 bg-[#111622] p-4"
+                  >
+                    <div className="mb-3 flex items-center justify-between">
+                      <div className="flex items-center gap-2">
+                        <span className="text-xl">{game?.icon ?? "🎮"}</span>
+                        <div>
+                          <h3 className="text-sm font-semibold text-white">
+                            {game?.name ?? gameId}
+                          </h3>
+                          <p className="text-[11px] text-slate-500">
+                            {gEntries.length}{" "}
+                            {gEntries.length === 1 ? "player" : "players"}{" "}
+                            {isToday ? "today" : `on ${dateLabel}`}
+                          </p>
+                        </div>
+                      </div>
+                      {!iPlayed && (
+                        <span className="rounded-full bg-amber-500/15 px-2 py-0.5 text-[10px] font-medium text-amber-300">
+                          {isToday ? "Not played yet" : "Not played"}
+                        </span>
+                      )}
+                    </div>
+
+                    <div className="space-y-2.5">
+                      {gEntries.map((entry) => {
+                        const player = circle.find((u) => u.id === entry.userId);
+                        const isWinner = winnerEntryIds.has(entry.id);
+                        const hideGrid =
+                          spoilerShield &&
+                          !iPlayed &&
+                          entry.userId !== currentUser.id &&
+                          Boolean(entry.emojiGrid) &&
+                          !revealedKeys[entry.id];
+
+                        return (
+                          <div
+                            key={entry.id}
+                            className={`rounded-xl border p-2.5 ${
+                              entry.userId === currentUser.id
+                                ? "border-emerald-500/30 bg-emerald-500/[0.06]"
+                                : "border-white/6 bg-[#0b0f18]"
+                            }`}
+                          >
+                            <div className="flex items-center justify-between gap-2">
+                              <div className="flex items-center gap-2">
+                                <span className="text-base">
+                                  {player?.avatarEmoji ?? "👤"}
+                                </span>
+                                <span className="text-xs font-semibold text-white">
+                                  {player?.displayName ?? "Player"}
+                                </span>
+                                {isWinner && (
+                                  <Crown className="h-3.5 w-3.5 text-amber-400" />
+                                )}
+                              </div>
+                              <span className="rounded-md bg-white/8 px-2 py-0.5 font-mono text-xs font-semibold text-emerald-300">
+                                {entry.scoreDisplay}
+                              </span>
+                            </div>
+
+                            {entry.emojiGrid && (
+                              <div className="relative mt-2">
+                                <pre
+                                  className={`overflow-x-auto whitespace-pre-wrap rounded-lg bg-[#090b10] px-2.5 py-1.5 font-mono text-[11px] text-slate-300 transition ${
+                                    hideGrid ? "select-none blur-sm" : ""
+                                  }`}
+                                >
+                                  {entry.emojiGrid}
+                                </pre>
+                                {hideGrid && (
+                                  <button
+                                    type="button"
+                                    onClick={() =>
+                                      setRevealedKeys((prev) => ({
+                                        ...prev,
+                                        [entry.id]: true,
+                                      }))
+                                    }
+                                    className="absolute inset-0 flex items-center justify-center gap-1.5 rounded-lg bg-slate-950/60 text-[11px] font-medium text-slate-200 hover:bg-slate-950/45"
+                                  >
+                                    <Eye className="h-3.5 w-3.5" />
+                                    Reveal grid
+                                  </button>
+                                )}
+                                {!hideGrid &&
+                                  spoilerShield &&
+                                  !iPlayed &&
+                                  entry.userId !== currentUser.id && (
+                                    <button
+                                      type="button"
+                                      onClick={() =>
+                                        setRevealedKeys((prev) => ({
+                                          ...prev,
+                                          [entry.id]: false,
+                                        }))
+                                      }
+                                      className="mt-1 inline-flex items-center gap-1 text-[10px] text-slate-500 hover:text-slate-300"
+                                    >
+                                      <EyeOff className="h-3 w-3" />
+                                      Hide grid
+                                    </button>
+                                  )}
+                              </div>
+                            )}
+                          </div>
+                        );
+                      })}
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}
