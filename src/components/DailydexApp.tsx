@@ -211,21 +211,31 @@ export function DailydexApp() {
               </kbd>
             </button>
 
-            {/* Account Menu -> /me + Sign Out */}
+            {/* Account Menu -> /me + Sign In / Sign Out */}
             <div className="relative">
               <button
                 type="button"
                 onClick={() => setAccountMenuOpen((v) => !v)}
-                aria-label="Account menu"
-                className="inline-flex items-center gap-1.5 rounded-xl border border-white/10 bg-[#111622] px-2.5 py-1.5 text-xs font-medium text-slate-200 transition hover:border-white/20 hover:bg-white/8"
+                aria-label={isLiveSupabaseSession ? "Account menu" : "Sign in or open account menu"}
+                className={`inline-flex min-h-[36px] items-center gap-1.5 whitespace-nowrap rounded-xl border px-2.5 py-1.5 text-xs font-semibold transition sm:min-h-0 ${
+                  isLiveSupabaseSession
+                    ? "border-white/10 bg-[#111622] text-slate-200 hover:border-white/20 hover:bg-white/8"
+                    : "border-emerald-500/35 bg-emerald-500/12 text-emerald-200 hover:border-emerald-400/50 hover:bg-emerald-500/20"
+                }`}
               >
-                <span className="text-base leading-none">
-                  {currentUser.avatarEmoji}
-                </span>
-                <span className="hidden max-w-20 truncate sm:inline">
-                  {currentUser.displayName.split(" ")[0]}
-                </span>
-                <ChevronDown className="h-3.5 w-3.5 text-slate-400" />
+                {isLiveSupabaseSession ? (
+                  <>
+                    <span className="text-base leading-none">
+                      {currentUser.avatarEmoji}
+                    </span>
+                    <span className="hidden max-w-20 truncate sm:inline">
+                      {currentUser.displayName.split(" ")[0]}
+                    </span>
+                  </>
+                ) : (
+                  <span>Sign in</span>
+                )}
+                <ChevronDown className="h-3.5 w-3.5 opacity-75" />
               </button>
 
               {accountMenuOpen && (
@@ -254,6 +264,16 @@ export function DailydexApp() {
                         @{currentUser.username}
                       </div>
                     </div>
+                    {!isLiveSupabaseSession && (
+                      <Link
+                        href="/login"
+                        onClick={() => setAccountMenuOpen(false)}
+                        className="mt-1 flex items-center gap-2 rounded-xl bg-emerald-500/15 px-3 py-2 text-xs font-semibold text-emerald-300 transition hover:bg-emerald-500/25"
+                      >
+                        <Cloud className="h-3.5 w-3.5" />
+                        Sign In to Sync
+                      </Link>
+                    )}
                     <Link
                       href="/me"
                       onClick={() => setAccountMenuOpen(false)}
@@ -262,7 +282,7 @@ export function DailydexApp() {
                       <User className="h-3.5 w-3.5 text-emerald-400" />
                       Profile &amp; Settings
                     </Link>
-                    {isLiveSupabaseSession ? (
+                    {isLiveSupabaseSession && (
                       <button
                         type="button"
                         onClick={async () => {
@@ -275,15 +295,6 @@ export function DailydexApp() {
                         <LogOut className="h-3.5 w-3.5" />
                         Sign Out
                       </button>
-                    ) : (
-                      <Link
-                        href="/login"
-                        onClick={() => setAccountMenuOpen(false)}
-                        className="flex items-center gap-2 rounded-xl px-3 py-2 text-xs text-emerald-300 transition hover:bg-emerald-500/15"
-                      >
-                        <Cloud className="h-3.5 w-3.5" />
-                        Sign In to Sync
-                      </Link>
                     )}
                   </div>
                 </>
