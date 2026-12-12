@@ -1,7 +1,9 @@
 "use client";
 
 import React, { useMemo, useState } from "react";
+import Link from "next/link";
 import {
+  Cloud,
   Crown,
   Eye,
   EyeOff,
@@ -22,6 +24,7 @@ interface FriendsViewProps {
 export function FriendsView({ selectedDate, onToast }: FriendsViewProps) {
   const {
     todayKey,
+    isLiveSupabaseSession,
     currentUser,
     friends,
     discoverableUsers,
@@ -173,6 +176,31 @@ export function FriendsView({ selectedDate, onToast }: FriendsViewProps) {
         </button>
       </section>
 
+      {/* Sign-in Prompt when in Local Mode */}
+      {!isLiveSupabaseSession && (
+        <section className="flex flex-col justify-between gap-3 rounded-2xl border border-violet-500/30 bg-violet-500/[0.08] p-4 sm:flex-row sm:items-center">
+          <div className="flex items-center gap-3">
+            <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-violet-500/20 text-violet-300">
+              <Cloud className="h-4.5 w-4.5" />
+            </span>
+            <div>
+              <p className="text-xs font-semibold text-white">
+                Sign in to connect with real friends
+              </p>
+              <p className="text-xs text-slate-300">
+                Create a free sync account to add friends by @handle and compare daily scores.
+              </p>
+            </div>
+          </div>
+          <Link
+            href="/login"
+            className="inline-flex shrink-0 items-center justify-center gap-1.5 rounded-xl bg-violet-500 px-4 py-2 text-xs font-semibold text-white transition hover:bg-violet-400"
+          >
+            Sign In to Sync
+          </Link>
+        </section>
+      )}
+
       <div className="grid gap-6 lg:grid-cols-12">
         {/* Left: Leaderboard + Add Friends */}
         <div className="space-y-4 lg:col-span-4">
@@ -247,7 +275,7 @@ export function FriendsView({ selectedDate, onToast }: FriendsViewProps) {
                 type="text"
                 value={handleInput}
                 onChange={(e) => setHandleInput(e.target.value)}
-                placeholder="@username (try @alexr)"
+                placeholder="@username"
                 className="flex-1 rounded-xl border border-white/10 bg-[#090b10] px-3 py-2 text-xs text-white placeholder:text-slate-500 focus:border-violet-500/60 focus:outline-none"
               />
               <button

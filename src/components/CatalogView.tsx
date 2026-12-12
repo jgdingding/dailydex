@@ -1,14 +1,15 @@
 "use client";
 
 import React, { useMemo, useState } from "react";
+import Link from "next/link";
 import {
   Check,
+  Cloud,
   Database,
   ExternalLink,
   Link2,
   Loader2,
   Plus,
-  RotateCcw,
   Search,
   Sparkles,
   Trash2,
@@ -41,7 +42,6 @@ export function CatalogView({ onToast }: CatalogViewProps) {
     deleteCustomGame,
     isSupabaseReady,
     isLiveSupabaseSession,
-    resetDemoData,
   } = useDailydex();
 
   const [categoryFilter, setCategoryFilter] = useState<GameCategory | "all">(
@@ -649,35 +649,23 @@ export function CatalogView({ onToast }: CatalogViewProps) {
                   : "Local Storage Mode"}
             </div>
             <p className="text-xs leading-relaxed text-slate-400">
-              When you&apos;re ready for cloud sync &amp; live multiplayer with friends, run{" "}
-              <code className="rounded bg-white/8 px-1.5 py-0.5 font-mono text-[11px] text-slate-200">
-                supabase/schema.sql
-              </code>{" "}
-              in your Supabase project and set{" "}
-              <code className="rounded bg-white/8 px-1.5 py-0.5 font-mono text-[11px] text-slate-200">
-                NEXT_PUBLIC_SUPABASE_URL
-              </code>{" "}
-              &amp;{" "}
-              <code className="rounded bg-white/8 px-1.5 py-0.5 font-mono text-[11px] text-slate-200">
-                NEXT_PUBLIC_SUPABASE_ANON_KEY
-              </code>{" "}
-              in <code className="font-mono text-slate-300">.env.local</code>.
+              {isLiveSupabaseSession
+                ? "Your rotation, scores, and custom games are syncing automatically to Supabase."
+                : "All games and scores are saved locally in this browser. Sign in whenever you want to sync across devices and share with friends."}
             </p>
           </div>
 
-          <div className="mt-5 border-t border-white/8 pt-4">
-            <button
-              type="button"
-              onClick={() => {
-                resetDemoData();
-                onToast("Demo history & friends restored!");
-              }}
-              className="inline-flex items-center gap-1.5 rounded-xl border border-white/10 bg-white/5 px-3.5 py-2 text-xs font-medium text-slate-200 transition hover:bg-white/10"
-            >
-              <RotateCcw className="h-3.5 w-3.5" />
-              Reset Demo Data
-            </button>
-          </div>
+          {!isLiveSupabaseSession && (
+            <div className="mt-5 border-t border-white/8 pt-4">
+              <Link
+                href="/login"
+                className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-500 px-3.5 py-2 text-xs font-semibold text-slate-950 transition hover:bg-emerald-400"
+              >
+                <Cloud className="h-3.5 w-3.5" />
+                Sign In to Sync
+              </Link>
+            </div>
+          )}
         </div>
       </div>
     </div>

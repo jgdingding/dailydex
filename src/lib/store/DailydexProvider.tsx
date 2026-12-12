@@ -17,12 +17,6 @@ import type {
   UserProfile,
 } from "@/types/dailydex";
 import { BUILT_IN_GAMES, DEFAULT_ACTIVE_GAME_IDS } from "@/lib/games/catalog";
-import {
-  CURRENT_USER_ID,
-  SEED_USERS,
-  createSeedEntries,
-  createSeedFriendships,
-} from "@/lib/store/seed";
 import { toLocalDateKey } from "@/lib/utils/date";
 import {
   getSupabaseClient,
@@ -42,7 +36,18 @@ import {
   syncUserGame,
 } from "@/lib/supabase/repository";
 
-const STORAGE_KEY = "dailydex_state_v3";
+const STORAGE_KEY = "dailydex_state_v4";
+const LOCAL_USER_ID = "local-player";
+
+const DEFAULT_LOCAL_USER: UserProfile = {
+  id: LOCAL_USER_ID,
+  username: "player",
+  displayName: "You",
+  avatarEmoji: "🧩",
+  accentColor: "#10b981",
+  tagline: "",
+  isCurrentUser: true,
+};
 
 interface PersistedState {
   activeUserId: string;
@@ -107,7 +112,6 @@ interface DailydexContextValue {
       Pick<UserProfile, "displayName" | "username" | "avatarEmoji" | "tagline">
     >
   ) => void;
-  signInLocal: (userId?: string) => void;
   signInWithSupabasePassword: (
     email: string,
     password: string
@@ -118,25 +122,25 @@ interface DailydexContextValue {
     displayName: string
   ) => Promise<{ ok: boolean; message: string }>;
   signOut: () => Promise<void>;
-  resetDemoData: () => void;
+  clearLocalData: () => void;
 }
 
 const DailydexContext = createContext<DailydexContextValue | null>(null);
 
-function createInitialState(todayKey: string): PersistedState {
+function createCleanState(): PersistedState {
   return {
-    activeUserId: CURRENT_USER_ID,
+    activeUserId: LOCAL_USER_ID,
     customGames: [],
     activeGameIds: DEFAULT_ACTIVE_GAME_IDS,
-    entries: createSeedEntries(todayKey),
+    entries: [],
     skippedGames: [],
-    friendships: createSeedFriendships(todayKey),
-    users: SEED_USERS,
+    friendships: [],
+    users: [DEFAULT_LOCAL_USER],
     spoilerShield: true,
   };
 }
 
-function loadLocalState(todayKey: string): PersistedState {
+function loadLocalState(): PersistedState {
   try {
     const raw = window.localStorage.getItem(STORAGE_KEY);
     if (raw) {
@@ -147,21 +151,24 @@ function loadLocalState(todayKey: string): PersistedState {
         Array.isArray(parsed.activeGameIds)
       ) {
         return {
-          activeUserId: parsed.activeUserId || CURRENT_USER_ID,
+          activeUserId: parsed.activeUserId || LOCAL_USER_ID,
           customGames: parsed.customGames ?? [],
           activeGameIds: parsed.activeGameIds,
           entries: parsed.entries,
           skippedGames: parsed.skippedGames ?? [],
-          friendships: parsed.friendships ?? createSeedFriendships(todayKey),
-          users: parsed.users ?? SEED_USERS,
+          friendships: parsed.friendships ?? [],
+          users:
+            Array.isArray(parsed.users) && parsed.users.length > 0
+              ? parsed.users
+              : [DEFAULT_LOCAL_USER],
           spoilerShield: parsed.spoilerShield ?? true,
         };
       }
     }
   } catch {
-    // Fall back to default local state
+    // Fall back to clean local state
   }
-  return createInitialState(todayKey);
+  return createCleanState();
 }
 
 export function DailydexProvider({ children }: { children: React.ReactNode }) {
@@ -169,9 +176,7 @@ export function DailydexProvider({ children }: { children: React.ReactNode }) {
   const [ready, setReady] = useState(false);
   const [isLiveSupabaseSession, setIsLiveSupabaseSession] = useState(false);
   const [cloudUserEmail, setCloudUserEmail] = useState<string | null>(null);
-  const [state, setState] = useState<PersistedState>(() =>
-    createInitialState(todayKey)
-  );
+  const [state, setState] = useState<PersistedState>(() => createCleanState());
   const liveSessionRef = useRef(false);
 
   const hydrateCloudSession = useCallback(
@@ -188,7 +193,6 @@ export function DailydexProvider({ children }: { children: React.ReactNode }) {
           ? user.user_metadata.full_name
           : null;
 
-      // Ensure a profile row exists even if signup trigger hadn't run
       await ensureUserProfile(supabase, {
         id: user.id,
         email: user.email,
@@ -200,16 +204,17 @@ export function DailydexProvider({ children }: { children: React.ReactNode }) {
       setIsLiveSupabaseSession(true);
       setCloudUserEmail(user.email ?? null);
 
+      const fallbackProfile: UserProfile = {
+        id: user.id,
+        username: (user.email ?? "player").split("@")[0].toLowerCase(),
+        displayName: fullName || (user.email ?? "Player").split("@")[0],
+        avatarEmoji: "🧩",
+        accentColor: "#10b981",
+        tagline: "",
+        isCurrentUser: true,
+      };
+
       if (snapshot) {
-        const fallbackProfile: UserProfile = {
-          id: user.id,
-          username: (user.email ?? "player").split("@")[0].toLowerCase(),
-          displayName: fullName || (user.email ?? "Player").split("@")[0],
-          avatarEmoji: "🧩",
-          accentColor: "#10b981",
-          tagline: "",
-          isCurrentUser: true,
-        };
         const users = snapshot.users.some((u) => u.id === user.id)
           ? snapshot.users
           : [fallbackProfile, ...snapshot.users];
@@ -225,37 +230,19 @@ export function DailydexProvider({ children }: { children: React.ReactNode }) {
           skippedGames: snapshot.skippedGames,
         }));
       } else {
-        // Even if remote tables aren't initialized yet, keep user signed in smoothly
-        const handle = (user.email ?? "player").split("@")[0].toLowerCase();
-        setState((prev) => {
-          const hasUser = prev.users.some((u) => u.id === user.id);
-          return {
-            ...prev,
-            activeUserId: user.id,
-            users: hasUser
-              ? prev.users
-              : [
-                  {
-                    id: user.id,
-                    username: handle,
-                    displayName: fullName || handle,
-                    avatarEmoji: "🧩",
-                    accentColor: "#10b981",
-                    tagline: "",
-                    isCurrentUser: true,
-                  },
-                  ...prev.users,
-                ],
-          };
-        });
+        setState((prev) => ({
+          ...prev,
+          activeUserId: user.id,
+          users: [fallbackProfile],
+        }));
       }
     },
     []
   );
 
-  // Hydrate local-first immediately, then upgrade to Supabase cloud if an active session exists
+  // Hydrate local-first immediately, then upgrade to Supabase cloud if signed in
   useEffect(() => {
-    setState(loadLocalState(todayKey));
+    setState(loadLocalState());
     setReady(true);
 
     const supabase = getSupabaseClient();
@@ -280,7 +267,7 @@ export function DailydexProvider({ children }: { children: React.ReactNode }) {
         liveSessionRef.current = false;
         setIsLiveSupabaseSession(false);
         setCloudUserEmail(null);
-        setState(loadLocalState(todayKey));
+        setState(loadLocalState());
       }
     });
 
@@ -288,7 +275,7 @@ export function DailydexProvider({ children }: { children: React.ReactNode }) {
       mounted = false;
       subscription.unsubscribe();
     };
-  }, [todayKey, hydrateCloudSession]);
+  }, [hydrateCloudSession]);
 
   // Persist to localStorage in local mode
   useEffect(() => {
@@ -321,7 +308,7 @@ export function DailydexProvider({ children }: { children: React.ReactNode }) {
 
   const currentUser = useMemo(() => {
     const found = state.users.find((u) => u.id === state.activeUserId);
-    const fallback = found ?? state.users[0] ?? SEED_USERS[0];
+    const fallback = found ?? state.users[0] ?? DEFAULT_LOCAL_USER;
     return { ...fallback, isCurrentUser: true };
   }, [state.users, state.activeUserId]);
 
@@ -348,23 +335,17 @@ export function DailydexProvider({ children }: { children: React.ReactNode }) {
   const friends = useMemo(
     () =>
       state.users.filter(
-        (u) =>
-          u.id !== currentUser.id &&
-          (acceptedFriendIds.has(u.id) ||
-            (!isLiveSupabaseSession && u.id === CURRENT_USER_ID))
+        (u) => u.id !== currentUser.id && acceptedFriendIds.has(u.id)
       ),
-    [state.users, acceptedFriendIds, currentUser.id, isLiveSupabaseSession]
+    [state.users, acceptedFriendIds, currentUser.id]
   );
 
   const discoverableUsers = useMemo(
     () =>
       state.users.filter(
-        (u) =>
-          u.id !== currentUser.id &&
-          !acceptedFriendIds.has(u.id) &&
-          (isLiveSupabaseSession || u.id !== CURRENT_USER_ID)
+        (u) => u.id !== currentUser.id && !acceptedFriendIds.has(u.id)
       ),
-    [state.users, acceptedFriendIds, currentUser.id, isLiveSupabaseSession]
+    [state.users, acceptedFriendIds, currentUser.id]
   );
 
   const upsertEntry = useCallback(
@@ -612,6 +593,12 @@ export function DailydexProvider({ children }: { children: React.ReactNode }) {
       if (!handle) {
         return { ok: false, message: "Enter a username handle." };
       }
+      if (!liveSessionRef.current) {
+        return {
+          ok: false,
+          message: "Sign in to sync your account before adding friends.",
+        };
+      }
       if (handle === currentUser.username.toLowerCase()) {
         return { ok: false, message: "That's your own handle!" };
       }
@@ -636,7 +623,7 @@ export function DailydexProvider({ children }: { children: React.ReactNode }) {
 
       return {
         ok: false,
-        message: `No user found with @${handle}. Try @alexr or connect from Suggested Friends.`,
+        message: `No Dailydex user found with @${handle}.`,
       };
     },
     [acceptedFriendIds, addFriend, currentUser.username, state.users]
@@ -672,13 +659,6 @@ export function DailydexProvider({ children }: { children: React.ReactNode }) {
     },
     [currentUser.id]
   );
-
-  const signInLocal = useCallback((userId: string = CURRENT_USER_ID) => {
-    setState((prev) => ({
-      ...prev,
-      activeUserId: userId,
-    }));
-  }, []);
 
   const signInWithSupabasePassword = useCallback(
     async (
@@ -750,22 +730,22 @@ export function DailydexProvider({ children }: { children: React.ReactNode }) {
     liveSessionRef.current = false;
     setIsLiveSupabaseSession(false);
     setCloudUserEmail(null);
-    setState(loadLocalState(todayKey));
-  }, [todayKey]);
+    setState(loadLocalState());
+  }, []);
 
   const setSpoilerShield = useCallback((value: boolean) => {
     setState((prev) => ({ ...prev, spoilerShield: value }));
   }, []);
 
-  const resetDemoData = useCallback(() => {
-    const fresh = createInitialState(todayKey);
+  const clearLocalData = useCallback(() => {
+    const fresh = createCleanState();
     setState(fresh);
     try {
       window.localStorage.setItem(STORAGE_KEY, JSON.stringify(fresh));
     } catch {
       // ignore
     }
-  }, [todayKey]);
+  }, []);
 
   const value = useMemo<DailydexContextValue>(
     () => ({
@@ -799,11 +779,10 @@ export function DailydexProvider({ children }: { children: React.ReactNode }) {
       removeFriend,
       addFriendByHandle,
       updateProfile,
-      signInLocal,
       signInWithSupabasePassword,
       signUpWithSupabasePassword,
       signOut,
-      resetDemoData,
+      clearLocalData,
     }),
     [
       ready,
@@ -835,11 +814,10 @@ export function DailydexProvider({ children }: { children: React.ReactNode }) {
       removeFriend,
       addFriendByHandle,
       updateProfile,
-      signInLocal,
       signInWithSupabasePassword,
       signUpWithSupabasePassword,
       signOut,
-      resetDemoData,
+      clearLocalData,
     ]
   );
 

@@ -10,9 +10,8 @@ import {
   Database,
   Download,
   LogOut,
-  RotateCcw,
   Shield,
-  UserCheck,
+  Trash2,
 } from "lucide-react";
 import { useDailydex } from "@/lib/store/DailydexProvider";
 import { computeOverallStreak } from "@/lib/analytics/stats";
@@ -27,16 +26,14 @@ export default function MeProfilePage() {
     isLiveSupabaseSession,
     cloudUserEmail,
     currentUser,
-    allUsers,
     myEntries,
     friends,
     activeGames,
     customGames,
     todayKey,
     updateProfile,
-    signInLocal,
     signOut,
-    resetDemoData,
+    clearLocalData,
   } = useDailydex();
 
   const [displayName, setDisplayName] = useState(currentUser.displayName);
@@ -316,68 +313,31 @@ export default function MeProfilePage() {
             </div>
           </form>
 
-          {/* Auth Architecture + Demo Switcher + Data Controls */}
+          {/* Account Sync & Data Controls */}
           <div className="space-y-4 md:col-span-5">
-            {/* Switch Demo Persona (super handy for testing friend view!) */}
-            <div className="rounded-2xl border border-white/8 bg-[#111622] p-5">
-              <div className="mb-2 flex items-center gap-2">
-                <UserCheck className="h-4 w-4 text-violet-400" />
-                <h2 className="text-sm font-semibold text-white">
-                  Switch Demo Account
-                </h2>
-              </div>
-              <p className="mb-3 text-xs text-slate-400">
-                Preview Dailydex as any seeded friend to test multiplayer views.
-              </p>
-              <div className="space-y-1.5">
-                {allUsers.slice(0, 4).map((u) => {
-                  const isMe = u.id === currentUser.id;
-                  return (
-                    <button
-                      key={u.id}
-                      type="button"
-                      disabled={isMe}
-                      onClick={() => signInLocal(u.id)}
-                      className={`flex w-full items-center justify-between rounded-xl border px-3 py-2 text-left text-xs transition disabled:cursor-not-allowed ${
-                        isMe
-                          ? "border-emerald-500/40 bg-emerald-500/10 text-white"
-                          : "border-white/8 bg-white/[0.02] text-slate-300 hover:bg-white/[0.06]"
-                      }`}
-                    >
-                      <span className="flex items-center gap-2">
-                        <span>{u.avatarEmoji}</span>
-                        <span className="font-medium">{u.displayName}</span>
-                        <span className="font-mono text-[11px] text-slate-500">
-                          @{u.username}
-                        </span>
-                      </span>
-                      {isMe && (
-                        <span className="text-[10px] font-semibold text-emerald-300">
-                          Active
-                        </span>
-                      )}
-                    </button>
-                  );
-                })}
-              </div>
-            </div>
-
-            {/* Auth Provider Info & Data Export */}
             <div className="rounded-2xl border border-white/8 bg-[#111622] p-5">
               <div className="mb-2 flex items-center gap-2">
                 <Database className="h-4 w-4 text-emerald-400" />
                 <h2 className="text-sm font-semibold text-white">
-                  Auth &amp; Data
+                  Cloud Sync &amp; Data
                 </h2>
               </div>
               <p className="text-xs leading-relaxed text-slate-400">
-                Production auth runs on{" "}
-                <strong className="text-slate-200">Supabase Auth</strong> (Email
-                Magic Link + Google OAuth) with Postgres RLS protecting your
-                friends&apos; daily scores.
+                {isLiveSupabaseSession
+                  ? `Signed in${cloudUserEmail ? ` as ${cloudUserEmail}` : ""}. Your scores, rotation, and friends sync automatically across devices.`
+                  : "Currently saving locally in this browser. Sign in anytime to sync across devices and connect with friends."}
               </p>
 
               <div className="mt-4 flex flex-wrap gap-2">
+                {!isLiveSupabaseSession && (
+                  <Link
+                    href="/login"
+                    className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-500 px-3 py-2 text-xs font-semibold text-slate-950 transition hover:bg-emerald-400"
+                  >
+                    <Cloud className="h-3.5 w-3.5" />
+                    Sign In to Sync
+                  </Link>
+                )}
                 <button
                   type="button"
                   onClick={handleExportJson}
@@ -386,14 +346,24 @@ export default function MeProfilePage() {
                   <Download className="h-3.5 w-3.5" />
                   Export JSON
                 </button>
-                <button
-                  type="button"
-                  onClick={() => resetDemoData()}
-                  className="inline-flex items-center gap-1.5 rounded-xl border border-white/10 bg-white/5 px-3 py-2 text-xs font-medium text-slate-200 transition hover:bg-white/10"
-                >
-                  <RotateCcw className="h-3.5 w-3.5" />
-                  Reset Demo
-                </button>
+                {!isLiveSupabaseSession && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (
+                        window.confirm(
+                          "Clear all locally saved scores and custom games on this device?"
+                        )
+                      ) {
+                        clearLocalData();
+                      }
+                    }}
+                    className="inline-flex items-center gap-1.5 rounded-xl border border-rose-500/25 bg-rose-500/10 px-3 py-2 text-xs font-medium text-rose-200 transition hover:bg-rose-500/20"
+                  >
+                    <Trash2 className="h-3.5 w-3.5" />
+                    Clear Local Data
+                  </button>
+                )}
               </div>
             </div>
           </div>
