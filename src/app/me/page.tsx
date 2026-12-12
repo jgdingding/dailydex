@@ -247,8 +247,11 @@ export default function MeProfilePage() {
                   : "Local Storage Mode"}
             </span>
             <span className="text-[11px] text-slate-500">
-              {isLiveSupabaseSession && cloudUserEmail
-                ? cloudUserEmail
+              {isLiveSupabaseSession
+                ? cloudUserEmail &&
+                  !cloudUserEmail.endsWith("@users.dailydex.app")
+                  ? cloudUserEmail
+                  : `Signed in as @${currentUser.username}`
                 : "Saved locally on this device"}
             </span>
           </div>

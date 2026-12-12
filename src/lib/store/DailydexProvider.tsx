@@ -141,17 +141,14 @@ interface DailydexContextValue {
     >
   ) => Promise<{ ok: boolean; error?: string }>;
   signInWithSupabasePassword: (
-    email: string,
+    usernameOrEmail: string,
     password: string
   ) => Promise<{ ok: boolean; signedIn?: boolean; message: string }>;
   signUpWithSupabasePassword: (
-    email: string,
+    usernameOrEmail: string,
     password: string,
     displayName: string
   ) => Promise<{ ok: boolean; signedIn?: boolean; message: string }>;
-  signInWithSupabaseMagicLink: (
-    email: string
-  ) => Promise<{ ok: boolean; message: string }>;
   signInWithSupabaseGoogle: () => Promise<{ ok: boolean; message: string }>;
   signOut: () => Promise<void>;
   clearLocalData: () => void;
@@ -1152,9 +1149,33 @@ export function DailydexProvider({ children }: { children: React.ReactNode }) {
     [currentUser]
   );
 
+  const resolveAuthIdentifier = (
+    raw: string
+  ): { ok: true; authEmail: string; chosenUsername?: string } | { ok: false; message: string } => {
+    const cleaned = raw.trim().replace(/^@/, "").toLowerCase();
+    if (!cleaned) {
+      return { ok: false, message: "Enter a username or email." };
+    }
+    if (cleaned.includes("@")) {
+      return { ok: true, authEmail: cleaned };
+    }
+    if (!/^[a-z0-9._-]{2,30}$/.test(cleaned)) {
+      return {
+        ok: false,
+        message:
+          "Username must be 2–30 characters using only letters, numbers, dots, underscores, or hyphens.",
+      };
+    }
+    return {
+      ok: true,
+      authEmail: `${cleaned}@users.dailydex.app`,
+      chosenUsername: cleaned,
+    };
+  };
+
   const signInWithSupabasePassword = useCallback(
     async (
-      email: string,
+      usernameOrEmail: string,
       password: string
     ): Promise<{ ok: boolean; signedIn?: boolean; message: string }> => {
       const supabase = getSupabaseClient();
@@ -1165,11 +1186,22 @@ export function DailydexProvider({ children }: { children: React.ReactNode }) {
             "Cloud sync isn't configured on this deployment yet. You can keep using Dailydex locally without signing in!",
         };
       }
+      const resolved = resolveAuthIdentifier(usernameOrEmail);
+      if (!resolved.ok) return { ok: false, message: resolved.message };
+
       const { data, error } = await supabase.auth.signInWithPassword({
-        email,
+        email: resolved.authEmail,
         password,
       });
-      if (error) return { ok: false, message: error.message };
+      if (error) {
+        if (/invalid login credentials/i.test(error.message)) {
+          return {
+            ok: false,
+            message: "Incorrect username or password.",
+          };
+        }
+        return { ok: false, message: error.message };
+      }
       if (data.user) {
         await hydrateCloudSession(data.user, true);
       }
@@ -1180,7 +1212,7 @@ export function DailydexProvider({ children }: { children: React.ReactNode }) {
 
   const signUpWithSupabasePassword = useCallback(
     async (
-      email: string,
+      usernameOrEmail: string,
       password: string,
       displayName: string
     ): Promise<{ ok: boolean; signedIn?: boolean; message: string }> => {
@@ -1192,15 +1224,32 @@ export function DailydexProvider({ children }: { children: React.ReactNode }) {
             "Cloud sync isn't configured on this deployment yet. You can keep using Dailydex locally without signing in!",
         };
       }
+      const resolved = resolveAuthIdentifier(usernameOrEmail);
+      if (!resolved.ok) return { ok: false, message: resolved.message };
+
+      const fallbackName =
+        resolved.chosenUsername ?? resolved.authEmail.split("@")[0];
       const { data, error } = await supabase.auth.signUp({
-        email,
+        email: resolved.authEmail,
         password,
         options: {
-          data: { full_name: displayName.trim() || email.split("@")[0] },
-          emailRedirectTo: `${window.location.origin}/auth/callback`,
+          data: {
+            full_name: displayName.trim() || fallbackName,
+            ...(resolved.chosenUsername
+              ? { username: resolved.chosenUsername }
+              : {}),
+          },
         },
       });
-      if (error) return { ok: false, message: error.message };
+      if (error) {
+        if (/already registered/i.test(error.message)) {
+          return {
+            ok: false,
+            message: "That username is already taken — try signing in instead.",
+          };
+        }
+        return { ok: false, message: error.message };
+      }
       if (data.session && data.user) {
         await hydrateCloudSession(data.user, true);
         return {
@@ -1210,38 +1259,13 @@ export function DailydexProvider({ children }: { children: React.ReactNode }) {
         };
       }
       return {
-        ok: true,
+        ok: false,
         signedIn: false,
         message:
-          "Account created! Check your email for a confirmation link (or disable Confirm Email in Supabase Auth for instant signup).",
+          "Supabase still has 'Confirm email' enabled. Turn it off in Supabase -> Authentication -> Providers -> Email so username signups work instantly.",
       };
     },
     [hydrateCloudSession]
-  );
-
-  const signInWithSupabaseMagicLink = useCallback(
-    async (email: string): Promise<{ ok: boolean; message: string }> => {
-      const supabase = getSupabaseClient();
-      if (!supabase) {
-        return {
-          ok: false,
-          message:
-            "Cloud sync isn't configured on this deployment yet. You can keep using Dailydex locally without signing in!",
-        };
-      }
-      const { error } = await supabase.auth.signInWithOtp({
-        email: email.trim(),
-        options: {
-          emailRedirectTo: `${window.location.origin}/auth/callback`,
-        },
-      });
-      if (error) return { ok: false, message: error.message };
-      return {
-        ok: true,
-        message: `Sign-in link sent to ${email.trim()}! Open the email on this device and tap the link to sign in.`,
-      };
-    },
-    []
   );
 
   const signInWithSupabaseGoogle = useCallback(async () => {
@@ -1333,7 +1357,6 @@ export function DailydexProvider({ children }: { children: React.ReactNode }) {
       updateProfile,
       signInWithSupabasePassword,
       signUpWithSupabasePassword,
-      signInWithSupabaseMagicLink,
       signInWithSupabaseGoogle,
       signOut,
       clearLocalData,
@@ -1376,7 +1399,6 @@ export function DailydexProvider({ children }: { children: React.ReactNode }) {
       updateProfile,
       signInWithSupabasePassword,
       signUpWithSupabasePassword,
-      signInWithSupabaseMagicLink,
       signInWithSupabaseGoogle,
       signOut,
       clearLocalData,
