@@ -817,8 +817,9 @@ const PARSERS: GameParser[] = [
   {
     gameId: "linkedin-pinpoint",
     match: (text) =>
-      /\bpinpoint\s*#?\d+/i.test(text) ||
-      /linkedin\.com\/games\/pinpoint/i.test(text),
+      !/pinpointsf/i.test(text) &&
+      (/\bpinpoint\s*#?\d+/i.test(text) ||
+        /linkedin\.com\/games\/pinpoint/i.test(text)),
     parse: (text, refDate) => {
       const numMatch = text.match(/pinpoint\s*#?(\d+)/i);
       const guessMatch = text.match(/\b([1-5X])\s*\/\s*5\b/i) ?? text.match(/(\d+)\s+guess/i);

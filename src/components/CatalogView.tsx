@@ -30,7 +30,12 @@ interface CatalogViewProps {
   onToast: (message: string) => void;
 }
 
-const ICON_CHOICES = ["🎮", "🧠", "🗺️", "🔤", "🎯", "🎲", "⚡", "🪐", "🏆", "🐝"];
+const ICON_CHOICES = [
+  "🎮", "🧩", "🧠", "🗺️", "📍", "🚋", "🚇", "✈️", "🌍", "🧭",
+  "🔤", "📝", "📚", "🔢", "🎯", "🎲", "🃏", "♟️", "🏆", "⚡",
+  "🔥", "🌟", "💎", "🪐", "🎵", "🎬", "📸", "🎨", "🔬", "🔮",
+  "🌱", "🌿", "🦐", "🐝", "🦊", "🦉", "🛒", "🍔", "☕", "⏱️",
+];
 
 export function CatalogView({ onToast }: CatalogViewProps) {
   const {
@@ -655,9 +660,17 @@ export function CatalogView({ onToast }: CatalogViewProps) {
           </div>
 
           <div>
-            <label className="mb-1.5 block text-[11px] text-slate-400">
-              Icon
-            </label>
+            <div className="mb-1.5 flex items-center justify-between">
+              <label className="text-[11px] text-slate-400">Icon</label>
+              <input
+                type="text"
+                value={icon}
+                onChange={(e) => setIcon(e.target.value.slice(0, 4))}
+                aria-label="Custom emoji icon"
+                placeholder="🎮"
+                className="w-16 rounded-lg border border-white/10 bg-[#090b10] px-2 py-0.5 text-center text-xs text-white"
+              />
+            </div>
             <div className="flex flex-wrap gap-1.5">
               {ICON_CHOICES.map((em) => (
                 <button

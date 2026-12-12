@@ -7,9 +7,11 @@ import {
   Clock,
   Cloud,
   Crown,
+  ExternalLink,
   Eye,
   EyeOff,
   Loader2,
+  Plus,
   ShieldCheck,
   UserMinus,
   UserPlus,
@@ -18,7 +20,12 @@ import {
 } from "lucide-react";
 import { useDailydex } from "@/lib/store/DailydexProvider";
 import { formatShortDate } from "@/lib/utils/date";
-import type { DailyEntry, UserProfile } from "@/types/dailydex";
+import {
+  gamesRepresentSameGame,
+  getGameIdentityTokens,
+  sanitizeHttpUrl,
+} from "@/lib/utils/url";
+import type { DailyEntry, GameDefinition, UserProfile } from "@/types/dailydex";
 
 interface FriendsViewProps {
   selectedDate: string;
@@ -34,9 +41,14 @@ export function FriendsView({ selectedDate, onToast }: FriendsViewProps) {
     incomingRequests,
     outgoingRequests,
     entries,
+    allGames,
+    gamesById,
     allDisplayGamesById,
+    activeGameIds,
     spoilerShield,
     setSpoilerShield,
+    setGameActive,
+    addCustomGame,
     sendFriendRequestByHandle,
     acceptFriendRequest,
     removeFriend,
@@ -44,6 +56,7 @@ export function FriendsView({ selectedDate, onToast }: FriendsViewProps) {
 
   const isToday = selectedDate === todayKey;
   const dateLabel = formatShortDate(selectedDate);
+  const activeSet = useMemo(() => new Set(activeGameIds), [activeGameIds]);
 
   const [handleInput, setHandleInput] = useState("");
   const [sendingRequest, setSendingRequest] = useState(false);
@@ -95,18 +108,74 @@ export function FriendsView({ selectedDate, onToast }: FriendsViewProps) {
       .sort((a, b) => b.count - a.count || b.avgIndex - a.avgIndex);
   }, [circle, dayEntries]);
 
-  // Group entries by game for head-to-head comparison
+  // Group entries by canonical game identity so two friends' independent custom copies
+  // (e.g. "Pinpoint SF" & "pinpointsf" with different custom IDs) merge onto one Head-to-Head card!
   const gamesComparison = useMemo(() => {
-    const byGame = new Map<string, DailyEntry[]>();
-    for (const entry of dayEntries) {
-      const list = byGame.get(entry.gameId);
-      if (list) list.push(entry);
-      else byGame.set(entry.gameId, [entry]);
+    const distinctIds = Array.from(new Set(dayEntries.map((e) => e.gameId)));
+    const parent = new Map<string, string>(distinctIds.map((id) => [id, id]));
+    const find = (x: string): string => {
+      let curr = x;
+      while (parent.get(curr) !== curr) {
+        curr = parent.get(curr)!;
+      }
+      return curr;
+    };
+    const union = (a: string, b: string) => {
+      const ra = find(a);
+      const rb = find(b);
+      if (ra !== rb) parent.set(rb, ra);
+    };
+
+    // Map canonical URL/name tokens -> first seen gameId to link matching custom copies
+    const tokenOwner = new Map<string, string>();
+    for (const id of distinctIds) {
+      const g = allDisplayGamesById[id];
+      if (!g) continue;
+      for (const tok of getGameIdentityTokens(g)) {
+        const existing = tokenOwner.get(tok);
+        if (existing) {
+          const gExisting = allDisplayGamesById[existing];
+          // Never merge two distinct built-in catalog games
+          if (g.isCustom || gExisting?.isCustom) {
+            union(existing, id);
+          }
+        } else {
+          tokenOwner.set(tok, id);
+        }
+      }
     }
 
-    return Array.from(byGame.entries())
-      .map(([gameId, list]) => {
-        const game = allDisplayGamesById[gameId];
+    const groups = new Map<string, { gameIds: Set<string>; entries: DailyEntry[] }>();
+    for (const entry of dayEntries) {
+      const root = find(entry.gameId);
+      const bucket = groups.get(root);
+      if (bucket) {
+        bucket.gameIds.add(entry.gameId);
+        bucket.entries.push(entry);
+      } else {
+        groups.set(root, {
+          gameIds: new Set([entry.gameId]),
+          entries: [entry],
+        });
+      }
+    }
+
+    return Array.from(groups.entries())
+      .map(([groupKey, { gameIds, entries: list }]) => {
+        const memberIds = Array.from(gameIds);
+        // Prefer built-in game -> user's own custom game -> friend's custom game
+        const builtInDef = memberIds
+          .map((id) => allDisplayGamesById[id])
+          .find((g) => g && !g.isCustom);
+        const ownDef = memberIds
+          .map((id) => gamesById[id])
+          .find((g) => Boolean(g));
+        const fallbackDef = memberIds
+          .map((id) => allDisplayGamesById[id])
+          .find((g) => Boolean(g));
+        const game: GameDefinition | undefined =
+          builtInDef ?? ownDef ?? fallbackDef;
+
         const sorted = [...list].sort((a, b) => {
           if (a.outcome === "lost" && b.outcome !== "lost") return 1;
           if (b.outcome === "lost" && a.outcome !== "lost") return -1;
@@ -139,15 +208,50 @@ export function FriendsView({ selectedDate, onToast }: FriendsViewProps) {
           }
         }
 
+        const iPlayed = sorted.some((e) => e.userId === currentUser.id);
+
         return {
-          gameId,
+          groupKey,
           game,
           entries: sorted,
           winnerEntryIds,
+          iPlayed,
         };
       })
       .sort((a, b) => b.entries.length - a.entries.length);
-  }, [dayEntries, allDisplayGamesById]);
+  }, [dayEntries, allDisplayGamesById, gamesById, currentUser.id]);
+
+  const handleTrackFriendGame = (game: GameDefinition) => {
+    const existingOwn = allGames.find((g) => gamesRepresentSameGame(g, game));
+    if (existingOwn) {
+      if (!activeSet.has(existingOwn.id)) {
+        setGameActive(existingOwn.id, true);
+        onToast(`Added ${existingOwn.name} to your daily rotation!`);
+      } else {
+        onToast(`${existingOwn.name} is already in your rotation!`);
+      }
+      return;
+    }
+
+    // Clone a personal independent copy of the friend's custom game so edits/deletes never break each other
+    const cloned = addCustomGame({
+      name: game.name,
+      shortName: game.shortName,
+      variant: game.variant,
+      publisher: game.publisher,
+      category: game.category,
+      url: sanitizeHttpUrl(game.url),
+      icon: game.icon,
+      accentColor: game.accentColor,
+      scoringKind: game.scoringKind,
+      scoreUnit: game.scoreUnit,
+      lowerIsBetter: game.lowerIsBetter,
+      hasWinLoss: game.hasWinLoss,
+      supportsPaste: game.supportsPaste,
+      description: game.description,
+    });
+    onToast(`Added ${cloned.name} to your daily rotation!`);
+  };
 
   const handleAddSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -455,33 +559,69 @@ export function FriendsView({ selectedDate, onToast }: FriendsViewProps) {
             </div>
           ) : (
             <div className="grid gap-4 sm:grid-cols-2">
-              {gamesComparison.map(({ gameId, game, entries: gEntries, winnerEntryIds }) => {
-                const iPlayed = myLoggedGameIdsToday.has(gameId);
-                return (
-                  <div
-                    key={gameId}
-                    className="rounded-2xl border border-white/8 bg-[#111622] p-4"
-                  >
-                    <div className="mb-3 flex items-center justify-between">
-                      <div className="flex items-center gap-2">
-                        <span className="text-xl">{game?.icon ?? "🎮"}</span>
-                        <div>
-                          <h3 className="text-sm font-semibold text-white">
-                            {game?.name ?? gameId}
-                          </h3>
-                          <p className="text-[11px] text-slate-500">
-                            {gEntries.length}{" "}
-                            {gEntries.length === 1 ? "player" : "players"}{" "}
-                            {isToday ? "today" : `on ${dateLabel}`}
-                          </p>
+              {gamesComparison.map(
+                ({ groupKey, game, entries: gEntries, winnerEntryIds, iPlayed }) => {
+                  const ownMatch = game
+                    ? allGames.find((g) => gamesRepresentSameGame(g, game))
+                    : undefined;
+                  const alreadyTracking = Boolean(
+                    ownMatch && activeSet.has(ownMatch.id)
+                  );
+                  const safeHref = sanitizeHttpUrl(game?.url);
+
+                  return (
+                    <div
+                      key={groupKey}
+                      className="rounded-2xl border border-white/8 bg-[#111622] p-4"
+                    >
+                      <div className="mb-3 flex items-start justify-between gap-2">
+                        <div className="flex min-w-0 items-center gap-2">
+                          <span className="shrink-0 text-xl">
+                            {game?.icon ?? "🎮"}
+                          </span>
+                          <div className="min-w-0">
+                            <h3 className="truncate text-sm font-semibold text-white">
+                              {game?.name ?? groupKey}
+                            </h3>
+                            <p className="text-[11px] text-slate-500">
+                              {gEntries.length}{" "}
+                              {gEntries.length === 1 ? "player" : "players"}{" "}
+                              {isToday ? "today" : `on ${dateLabel}`}
+                            </p>
+                          </div>
+                        </div>
+
+                        <div className="flex shrink-0 flex-wrap items-center justify-end gap-1.5">
+                          {safeHref && (
+                            <a
+                              href={safeHref}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              title={`Play ${game?.name ?? "game"}`}
+                              className="inline-flex items-center gap-1 rounded-lg border border-white/10 bg-white/[0.04] px-2 py-1 text-[10px] font-medium text-slate-300 transition hover:bg-white/10 hover:text-white"
+                            >
+                              Play
+                              <ExternalLink className="h-2.5 w-2.5" />
+                            </a>
+                          )}
+                          {game && !alreadyTracking && (
+                            <button
+                              type="button"
+                              onClick={() => handleTrackFriendGame(game)}
+                              title={`Add ${game.name} to your daily rotation`}
+                              className="inline-flex items-center gap-1 rounded-lg bg-emerald-500/15 px-2 py-1 text-[10px] font-semibold text-emerald-300 transition hover:bg-emerald-500/25"
+                            >
+                              <Plus className="h-2.5 w-2.5" />
+                              Track
+                            </button>
+                          )}
+                          {!iPlayed && (
+                            <span className="rounded-full bg-amber-500/15 px-2 py-0.5 text-[10px] font-medium text-amber-300">
+                              {isToday ? "Not played yet" : "Not played"}
+                            </span>
+                          )}
                         </div>
                       </div>
-                      {!iPlayed && (
-                        <span className="rounded-full bg-amber-500/15 px-2 py-0.5 text-[10px] font-medium text-amber-300">
-                          {isToday ? "Not played yet" : "Not played"}
-                        </span>
-                      )}
-                    </div>
 
                     <div className="space-y-2.5">
                       {gEntries.map((entry) => {

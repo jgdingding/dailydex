@@ -65,3 +65,60 @@ export function urlsMatchSameGame(
   }
   return true;
 }
+
+/**
+ * Strips common domain extensions and non-alphanumeric characters so variants like
+ * "Pinpoint SF", "PinpointSF", and "pinpointsf.com" all normalize to "pinpointsf".
+ */
+export function normalizeGameNameKey(name: string | null | undefined): string {
+  return (name ?? "")
+    .trim()
+    .toLowerCase()
+    .replace(/\.(?:com|io|gg|app|net|org|co|wtf|earth|city|me|game)\b/g, "")
+    .replace(/[^a-z0-9]/g, "");
+}
+
+/**
+ * Returns canonical identity tokens for a game so two users' independent custom copies
+ * of the same game (e.g. different custom-* IDs for Pinpoint SF or Seedle) merge cleanly
+ * on Friends Head-to-Head and deduplicate on "+ Track".
+ */
+export function getGameIdentityTokens(game: {
+  id: string;
+  name: string;
+  url?: string;
+  isCustom?: boolean;
+}): string[] {
+  const tokens: string[] = [];
+  const originPath = extractSafeOriginPath(game.url);
+  if (originPath) {
+    if (MULTI_GAME_HOSTS.has(originPath.host)) {
+      if (originPath.pathname !== "/") {
+        tokens.push(`url:${originPath.host}${originPath.pathname}`);
+      }
+    } else {
+      tokens.push(`url:${originPath.host}`);
+    }
+  }
+
+  const nameKey = normalizeGameNameKey(game.name);
+  if (nameKey.length >= 3) {
+    tokens.push(`name:${nameKey}`);
+  }
+
+  if (!game.isCustom || tokens.length === 0) {
+    tokens.push(`id:${game.id}`);
+  }
+  return tokens;
+}
+
+export function gamesRepresentSameGame(
+  a: { id: string; name: string; url?: string; isCustom?: boolean },
+  b: { id: string; name: string; url?: string; isCustom?: boolean }
+): boolean {
+  if (a.id === b.id) return true;
+  // Two different built-in catalog games are always distinct
+  if (!a.isCustom && !b.isCustom) return false;
+  const tokensA = new Set(getGameIdentityTokens(a));
+  return getGameIdentityTokens(b).some((t) => tokensA.has(t));
+}

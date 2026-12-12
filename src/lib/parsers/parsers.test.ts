@@ -3,6 +3,7 @@ import { extractFallbackGuess, parseGameShareText } from "@/lib/parsers";
 import { buildDailyDigest } from "@/lib/digest/format";
 import { computeGameStats } from "@/lib/analytics/stats";
 import { extractDateFromText, isValidDateKey } from "@/lib/utils/date";
+import { gamesRepresentSameGame } from "@/lib/utils/url";
 import { BUILT_IN_GAMES } from "@/lib/games/catalog";
 import type { DailyEntry, GameDefinition } from "@/types/dailydex";
 
@@ -518,5 +519,37 @@ describe("Unified Daily Digest Formatter", () => {
       date: "2026-12-01",
     });
     expect(emptyDigest).toContain("No games logged for Dec 1.");
+  });
+});
+
+describe("Canonical Custom Game Merging (Friends Head-to-Head)", () => {
+  it("merges independent custom copies of Pinpoint SF by URL or normalized name", () => {
+    const mine = {
+      id: "custom-pinpoint-sf-a1b2",
+      name: "Pinpoint SF",
+      url: "https://www.pinpointsf.com",
+      isCustom: true,
+    };
+    const friendsCopy = {
+      id: "custom-pinpointsf-x9y8",
+      name: "pinpointsf.com",
+      url: "https://pinpointsf.com/play",
+      isCustom: true,
+    };
+    const friendNoUrl = {
+      id: "custom-pinpointsf-z1z2",
+      name: "PinpointSF",
+      url: "",
+      isCustom: true,
+    };
+    const globalPinpointSf = BUILT_IN_GAMES.find((g) => g.id === "pinpoint-sf")!;
+    const linkedinPinpoint = BUILT_IN_GAMES.find(
+      (g) => g.id === "linkedin-pinpoint"
+    )!;
+
+    expect(gamesRepresentSameGame(mine, friendsCopy)).toBe(true);
+    expect(gamesRepresentSameGame(mine, friendNoUrl)).toBe(true);
+    expect(gamesRepresentSameGame(mine, globalPinpointSf)).toBe(true);
+    expect(gamesRepresentSameGame(mine, linkedinPinpoint)).toBe(false);
   });
 });

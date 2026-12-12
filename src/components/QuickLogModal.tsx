@@ -170,8 +170,10 @@ export function QuickLogModal({
             normalizedScore = clampScore(Math.max(20, 100 - parsed * 1.2));
           } else if (scoreMax && scoreMax > 0) {
             normalizedScore = clampScore((parsed / scoreMax) * 100);
-          } else if (game.id === "maptap") {
+          } else if (game.id === "maptap" || game.id === "pinpoint-sf") {
             normalizedScore = clampScore((parsed / 1000) * 100);
+          } else if (game.id === "factmap") {
+            normalizedScore = clampScore((parsed / 5000) * 100);
           } else if (game.id === "dailyorbs") {
             normalizedScore =
               parsed >= 6
