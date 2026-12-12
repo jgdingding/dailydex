@@ -25,7 +25,7 @@ export const PUZZLE_DATE_ANCHORS: Record<
 > = {
   perceptle: { number: 147, date: "2026-12-11" },
   "more-less": { number: 467, date: "2026-12-08" },
-  krillion: { number: 147, date: "2026-12-08" },
+  krillion: { number: 150, date: "2026-12-12" },
   redactle: { number: 1704, date: "2026-12-08" },
   "nyt-wordle": { number: 0, date: "2021-06-19" },
   "nyt-connections": { number: 1, date: "2023-06-12" },
@@ -275,6 +275,85 @@ const PARSERS: GameParser[] = [
         emojiGrid: roundLine || undefined,
         rawText: text.trim(),
         metadata: {
+          ...(roundScores.length ? { rounds: roundScores } : {}),
+          ...(avgRound !== null ? { avgRound } : {}),
+        },
+      };
+    },
+  },
+
+  // 3c. FactMap (5 daily history/culture rounds, up to 5,000 pts + rank)
+  {
+    gameId: "factmap",
+    match: (text) => /factmap\.world/i.test(text) || /\bfactmap\b/i.test(text),
+    parse: (text, refDate) => {
+      const lines = extractLines(text);
+      // Total line e.g.: "2,710 / 5,000 · Wanderer"
+      const totalMatch = text.match(
+        /([\d,]+)\s*\/\s*([\d,]+)(?:[ \t]*[·•|-][ \t]*([A-Za-z][A-Za-z '-]{1,28}))?/
+      );
+      const scoreValue = totalMatch
+        ? Number(totalMatch[1].replace(/,/g, ""))
+        : null;
+      const scoreMax = totalMatch
+        ? Number(totalMatch[2].replace(/,/g, ""))
+        : 5000;
+      const rank = totalMatch?.[3]?.trim() || undefined;
+
+      // Round lines e.g.: "🪩 1000", "🔴 0", "🟡 784", "🟠 540", "🟠 386"
+      const roundPairs: Array<{ emoji: string; score: number }> = [];
+      for (const line of lines) {
+        if (/factmap|https?:\/\/|www\.|\//i.test(line)) continue;
+        const m = line.match(
+          /^([\p{Extended_Pictographic}\uFE0F\u200D]+)\s*(\d{1,4})$/u
+        );
+        if (m) {
+          roundPairs.push({ emoji: m[1], score: Number(m[2]) });
+        }
+      }
+
+      const roundScores = roundPairs.map((r) => r.score);
+      const avgRound =
+        roundScores.length > 0
+          ? Math.round(
+              roundScores.reduce((a, b) => a + b, 0) / roundScores.length
+            )
+          : null;
+      const compactGrid =
+        roundPairs.length > 0
+          ? roundPairs.map((r) => `${r.emoji}${r.score}`).join(" ")
+          : undefined;
+
+      const resolvedScore =
+        scoreValue !== null
+          ? scoreValue
+          : roundScores.length > 0
+            ? roundScores.reduce((a, b) => a + b, 0)
+            : null;
+      const maxVal = scoreMax > 0 ? scoreMax : 5000;
+
+      const scoreDisplay =
+        resolvedScore !== null
+          ? `${resolvedScore.toLocaleString("en-US")}/${maxVal.toLocaleString("en-US")}`
+          : "Logged";
+
+      return {
+        gameId: "factmap",
+        parserMode: "built-in",
+        confidence: 0.99,
+        date: extractDateFromText(text, refDate),
+        outcome: "none",
+        scoreValue: resolvedScore,
+        scoreMax: maxVal,
+        scoreDisplay,
+        normalizedScore:
+          resolvedScore !== null
+            ? clamp((resolvedScore / maxVal) * 100)
+            : null,
+        emojiGrid: compactGrid,
+        rawText: text.trim(),
+        metadata: {
+          ...(rank ? { rank } : {}),
           ...(roundScores.length ? { rounds: roundScores } : {}),
           ...(avgRound !== null ? { avgRound } : {}),
         },

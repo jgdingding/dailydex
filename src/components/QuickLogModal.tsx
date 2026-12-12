@@ -5,7 +5,7 @@ import { Check, X } from "lucide-react";
 import type { DailyEntry, EntryOutcome, GameDefinition } from "@/types/dailydex";
 import { useDailydex } from "@/lib/store/DailydexProvider";
 import { formatSeconds } from "@/lib/parsers";
-import { isValidDateKey } from "@/lib/utils/date";
+import { addDays, isValidDateKey } from "@/lib/utils/date";
 
 interface QuickLogModalProps {
   game: GameDefinition | null;
@@ -26,7 +26,7 @@ export function QuickLogModal({
   onClose,
   onSaved,
 }: QuickLogModalProps) {
-  const { myEntries, upsertEntry } = useDailydex();
+  const { todayKey, myEntries, upsertEntry } = useDailydex();
   const [date, setDate] = useState(selectedDate);
   const [numericValue, setNumericValue] = useState("");
   const [timeMinutes, setTimeMinutes] = useState("0");
@@ -194,6 +194,26 @@ export function QuickLogModal({
       scoreDisplay = outcome === "lost" ? "Missed" : "Logged";
     }
 
+    // Preserve rich pasted scoreDisplay & normalizedScore (e.g. "385 🦐", "D (52)", "2,710/5,000")
+    // when the user is only moving the entry's date or editing the note!
+    if (existingEntry) {
+      const rankUnchanged =
+        game.scoringKind === "rank" &&
+        selectedRank ===
+          (typeof existingEntry.metadata?.rank === "string"
+            ? existingEntry.metadata.rank
+            : "");
+      const valueUnchanged =
+        game.scoringKind !== "rank" &&
+        scoreValue === existingEntry.scoreValue &&
+        outcome === existingEntry.outcome;
+
+      if (rankUnchanged || valueUnchanged) {
+        scoreDisplay = existingEntry.scoreDisplay;
+        normalizedScore = existingEntry.normalizedScore;
+      }
+    }
+
     // H3 fix: explicitly delete metadata.note when user clears the note field
     const nextMetadata: NonNullable<DailyEntry["metadata"]> = {
       ...(existingEntry?.metadata ?? {}),
@@ -226,8 +246,11 @@ export function QuickLogModal({
       source: existingEntry?.source ?? "manual",
     });
 
+    const movedDate = existingEntry && existingEntry.date !== targetDate;
     onSaved(
-      `${existingEntry ? "Updated" : "Logged"} ${game.name}: ${scoreDisplay}`
+      movedDate
+        ? `Moved ${game.name} (${scoreDisplay}) to ${targetDate}`
+        : `${existingEntry ? "Updated" : "Logged"} ${game.name}: ${scoreDisplay}`
     );
     onClose();
   };
@@ -278,22 +301,62 @@ export function QuickLogModal({
         </div>
 
         <div className="space-y-4 p-5">
-          {/* Date */}
-          <div className="flex items-center justify-between">
-            <label
-              htmlFor="quick-log-date"
-              className="text-xs font-medium text-slate-300"
-            >
-              Date
-            </label>
-            <input
-              id="quick-log-date"
-              type="date"
-              required
-              value={date}
-              onChange={(e) => setDate(e.target.value)}
-              className="rounded-lg border border-white/15 bg-[#090b10] px-2.5 py-1.5 text-xs text-slate-100"
-            />
+          {/* Date (with quick 1-tap Move buttons when editing an existing entry) */}
+          <div className="space-y-2">
+            <div className="flex items-center justify-between gap-2">
+              <label
+                htmlFor="quick-log-date"
+                className="text-xs font-medium text-slate-300"
+              >
+                {existingEntry ? "Date (Move to another day)" : "Date"}
+              </label>
+              <input
+                id="quick-log-date"
+                type="date"
+                required
+                max={todayKey}
+                value={date}
+                onChange={(e) => setDate(e.target.value)}
+                className="rounded-lg border border-white/15 bg-[#090b10] px-2.5 py-1.5 text-xs text-slate-100"
+              />
+            </div>
+
+            {existingEntry && (
+              <div className="flex flex-wrap items-center justify-end gap-1.5">
+                <button
+                  type="button"
+                  onClick={() =>
+                    setDate(addDays(isValidDateKey(date) ? date : todayKey, -1))
+                  }
+                  className="rounded-lg border border-white/10 bg-white/[0.04] px-2.5 py-1 text-[11px] font-medium text-slate-300 transition hover:bg-white/10 hover:text-white"
+                >
+                  ← -1 day
+                </button>
+                {date !== todayKey && (
+                  <button
+                    type="button"
+                    onClick={() => setDate(todayKey)}
+                    className="rounded-lg border border-emerald-500/35 bg-emerald-500/15 px-2.5 py-1 text-[11px] font-semibold text-emerald-200 transition hover:bg-emerald-500/25"
+                  >
+                    Move to Today
+                  </button>
+                )}
+                <button
+                  type="button"
+                  disabled={date >= todayKey}
+                  onClick={() => {
+                    const next = addDays(
+                      isValidDateKey(date) ? date : todayKey,
+                      1
+                    );
+                    if (next <= todayKey) setDate(next);
+                  }}
+                  className="rounded-lg border border-white/10 bg-white/[0.04] px-2.5 py-1 text-[11px] font-medium text-slate-300 transition hover:bg-white/10 hover:text-white disabled:opacity-40"
+                >
+                  +1 day →
+                </button>
+              </div>
+            )}
           </div>
 
           {/* Game-specific score control */}

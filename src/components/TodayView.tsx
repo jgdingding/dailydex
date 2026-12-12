@@ -688,6 +688,14 @@ export function TodayView({
                 if (typeof entry.metadata.avgGuesses === "number") {
                   metaPills.push(`Avg ${entry.metadata.avgGuesses}`);
                 }
+                if (
+                  typeof entry.metadata.rank === "string" &&
+                  !entry.scoreDisplay
+                    .toLowerCase()
+                    .includes(entry.metadata.rank.toLowerCase())
+                ) {
+                  metaPills.push(entry.metadata.rank);
+                }
                 if (typeof entry.metadata.avgRound === "number") {
                   metaPills.push(`Avg round ${entry.metadata.avgRound}`);
                 }

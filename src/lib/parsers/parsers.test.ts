@@ -94,15 +94,43 @@ Final Score: 820`,
     expect(res!.metadata?.rounds).toEqual([100, 100, 94, 96, 20]);
     expect(res!.metadata?.avgRound).toBe(82);
 
-    // Bare domain without https:// also matches global FactMap (prefers global over custom)
+    // FactMap dedicated parser with comma score, 5 round breakdown, rank, and archive date
     const factmap = parseGameShareText(
-      `www.factmap.world December 10\nScore: 4250`,
-      new Date(2026, 11, 11),
+      `FactMap · Dec 10, 2026 · Archive 🌍
+
+🪩 1000
+🔴 0
+🟡 784
+🟠 540
+🟠 386
+
+2,710 / 5,000 · Wanderer
+www.factmap.world/day/2026-12-10`,
+      new Date(2026, 11, 12),
       BUILT_IN_GAMES
     );
     expect(factmap).not.toBeNull();
     expect(factmap!.gameId).toBe("factmap");
     expect(factmap!.parserMode).toBe("built-in");
+    expect(factmap!.date).toBe("2026-12-10");
+    expect(factmap!.scoreValue).toBe(2710);
+    expect(factmap!.scoreMax).toBe(5000);
+    expect(factmap!.scoreDisplay).toBe("2,710/5,000");
+    expect(factmap!.normalizedScore).toBe(54);
+    expect(factmap!.emojiGrid).toBe("🪩1000 🔴0 🟡784 🟠540 🟠386");
+    expect(factmap!.metadata?.rank).toBe("Wanderer");
+    expect(factmap!.metadata?.rounds).toEqual([1000, 0, 784, 540, 386]);
+    expect(factmap!.metadata?.avgRound).toBe(542);
+
+    // Bare domain without https:// also matches catalog games via universal matcher
+    const timeguessr = parseGameShareText(
+      `www.timeguessr.com December 10\nScore: 42500`,
+      new Date(2026, 11, 12),
+      BUILT_IN_GAMES
+    );
+    expect(timeguessr).not.toBeNull();
+    expect(timeguessr!.gameId).toBe("timeguessr");
+    expect(timeguessr!.parserMode).toBe("built-in");
   });
 
   it("parses Perceptle with puzzle number, grade, numeric score, and categories", () => {
@@ -299,11 +327,17 @@ https://redactle.net/`,
     );
     expect(oldMoreLess?.date).toBe("2026-12-06");
 
-    const oldKrillion = parseGameShareText(
-      `Krillion #145 🦐\n410\n🦑🫧🐟`,
-      dec11
+    const todayKrillion = parseGameShareText(
+      `Krillion #150 🦐\n385\n\n🦑🐟🐟🏮🦑🦑🦑`,
+      new Date(2026, 11, 12)
     );
-    expect(oldKrillion?.date).toBe("2026-12-06");
+    expect(todayKrillion?.date).toBe("2026-12-12");
+
+    const oldKrillion = parseGameShareText(
+      `Krillion #148 🦐\n410\n🦑🫧🐟`,
+      new Date(2026, 11, 12)
+    );
+    expect(oldKrillion?.date).toBe("2026-12-10");
 
     const oldRedactle = parseGameShareText(
       `I cracked Redactle #1700 in 35 guesses!\nhttps://redactle.net/`,

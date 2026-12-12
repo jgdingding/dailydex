@@ -802,7 +802,7 @@ export function getSamplePastesForDate(
   );
   const perceptleNum = Math.max(1, 144 + daysSinceDec8);
   const moreLessNum = Math.max(1, 467 + daysSinceDec8);
-  const krillionNum = Math.max(1, 147 + daysSinceDec8);
+  const krillionNum = Math.max(1, 146 + daysSinceDec8);
   const redactleNum = Math.max(1, 1704 + daysSinceDec8);
 
   return [
