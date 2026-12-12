@@ -7,7 +7,6 @@ import {
   Check,
   Cloud,
   Copy,
-  Database,
   Download,
   LogOut,
   Shield,
@@ -219,87 +218,87 @@ export default function MeProfilePage() {
           </div>
         </section>
 
-        <div className="grid gap-6 md:grid-cols-12">
-          {/* Edit Profile Form */}
-          <form
-            onSubmit={handleSaveProfile}
-            className="space-y-4 rounded-2xl border border-white/8 bg-[#111622] p-5 md:col-span-7"
-          >
-            <h2 className="text-sm font-semibold text-white">Profile Details</h2>
+        {/* Edit Profile Form */}
+        <form
+          onSubmit={handleSaveProfile}
+          className="space-y-4 rounded-2xl border border-white/8 bg-[#111622] p-5"
+        >
+          <h2 className="text-sm font-semibold text-white">Profile Details</h2>
 
-            <div className="grid gap-3 sm:grid-cols-2">
-              <div>
-                <label
-                  htmlFor="me-display-name"
-                  className="mb-1 block text-[11px] text-slate-400"
-                >
-                  Display Name
-                </label>
-                <input
-                  id="me-display-name"
-                  type="text"
-                  value={displayName}
-                  onChange={(e) => setDisplayName(e.target.value)}
-                  className="w-full rounded-xl border border-white/10 bg-[#090b10] px-3 py-2 text-xs text-white focus:border-emerald-500/60 focus:outline-none"
-                />
-              </div>
-              <div>
-                <label
-                  htmlFor="me-username"
-                  className="mb-1 block text-[11px] text-slate-400"
-                >
-                  Friend Handle
-                </label>
-                <input
-                  id="me-username"
-                  type="text"
-                  value={username}
-                  onChange={(e) => setUsername(e.target.value)}
-                  className="w-full rounded-xl border border-white/10 bg-[#090b10] px-3 py-2 font-mono text-xs text-white focus:border-emerald-500/60 focus:outline-none"
-                />
-              </div>
-            </div>
-
+          <div className="grid gap-3 sm:grid-cols-2">
             <div>
               <label
-                htmlFor="me-tagline"
+                htmlFor="me-display-name"
                 className="mb-1 block text-[11px] text-slate-400"
               >
-                Tagline
+                Display Name
               </label>
               <input
-                id="me-tagline"
+                id="me-display-name"
                 type="text"
-                value={tagline}
-                onChange={(e) => setTagline(e.target.value)}
-                placeholder="e.g. MapTap sniper & cryptic fiend"
+                value={displayName}
+                onChange={(e) => setDisplayName(e.target.value)}
                 className="w-full rounded-xl border border-white/10 bg-[#090b10] px-3 py-2 text-xs text-white focus:border-emerald-500/60 focus:outline-none"
               />
             </div>
-
             <div>
-              <label className="mb-1.5 block text-[11px] text-slate-400">
-                Avatar Emoji
+              <label
+                htmlFor="me-username"
+                className="mb-1 block text-[11px] text-slate-400"
+              >
+                Friend Handle
               </label>
-              <div className="flex flex-wrap gap-1.5">
-                {AVATAR_OPTIONS.map((em) => (
-                  <button
-                    key={em}
-                    type="button"
-                    onClick={() => setAvatarEmoji(em)}
-                    className={`flex h-9 w-9 items-center justify-center rounded-xl text-lg transition ${
-                      avatarEmoji === em
-                        ? "bg-emerald-500/25 ring-1 ring-emerald-400"
-                        : "bg-white/5 hover:bg-white/10"
-                    }`}
-                  >
-                    {em}
-                  </button>
-                ))}
-              </div>
+              <input
+                id="me-username"
+                type="text"
+                value={username}
+                onChange={(e) => setUsername(e.target.value)}
+                className="w-full rounded-xl border border-white/10 bg-[#090b10] px-3 py-2 font-mono text-xs text-white focus:border-emerald-500/60 focus:outline-none"
+              />
             </div>
+          </div>
 
-            <div className="flex items-center gap-3 pt-1">
+          <div>
+            <label
+              htmlFor="me-tagline"
+              className="mb-1 block text-[11px] text-slate-400"
+            >
+              Tagline
+            </label>
+            <input
+              id="me-tagline"
+              type="text"
+              value={tagline}
+              onChange={(e) => setTagline(e.target.value)}
+              placeholder="e.g. MapTap sniper & cryptic fiend"
+              className="w-full rounded-xl border border-white/10 bg-[#090b10] px-3 py-2 text-xs text-white focus:border-emerald-500/60 focus:outline-none"
+            />
+          </div>
+
+          <div>
+            <label className="mb-1.5 block text-[11px] text-slate-400">
+              Avatar Emoji
+            </label>
+            <div className="flex flex-wrap gap-1.5">
+              {AVATAR_OPTIONS.map((em) => (
+                <button
+                  key={em}
+                  type="button"
+                  onClick={() => setAvatarEmoji(em)}
+                  className={`flex h-9 w-9 items-center justify-center rounded-xl text-lg transition ${
+                    avatarEmoji === em
+                      ? "bg-emerald-500/25 ring-1 ring-emerald-400"
+                      : "bg-white/5 hover:bg-white/10"
+                  }`}
+                >
+                  {em}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          <div className="flex flex-wrap items-center justify-between gap-3 border-t border-white/8 pt-4">
+            <div className="flex items-center gap-3">
               <button
                 type="submit"
                 className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-500 px-4 py-2 text-xs font-semibold text-slate-950 transition hover:bg-emerald-400"
@@ -311,63 +310,37 @@ export default function MeProfilePage() {
                 <span className="text-xs text-emerald-300">Saved!</span>
               )}
             </div>
-          </form>
 
-          {/* Account Sync & Data Controls */}
-          <div className="space-y-4 md:col-span-5">
-            <div className="rounded-2xl border border-white/8 bg-[#111622] p-5">
-              <div className="mb-2 flex items-center gap-2">
-                <Database className="h-4 w-4 text-emerald-400" />
-                <h2 className="text-sm font-semibold text-white">
-                  Cloud Sync &amp; Data
-                </h2>
-              </div>
-              <p className="text-xs leading-relaxed text-slate-400">
-                {isLiveSupabaseSession
-                  ? `Signed in${cloudUserEmail ? ` as ${cloudUserEmail}` : ""}. Your scores, rotation, and friends sync automatically across devices.`
-                  : "Currently saving locally in this browser. Sign in anytime to sync across devices and connect with friends."}
-              </p>
-
-              <div className="mt-4 flex flex-wrap gap-2">
-                {!isLiveSupabaseSession && (
-                  <Link
-                    href="/login"
-                    className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-500 px-3 py-2 text-xs font-semibold text-slate-950 transition hover:bg-emerald-400"
-                  >
-                    <Cloud className="h-3.5 w-3.5" />
-                    Sign In to Sync
-                  </Link>
-                )}
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                onClick={handleExportJson}
+                className="inline-flex items-center gap-1.5 rounded-xl border border-white/10 bg-white/5 px-3 py-2 text-xs font-medium text-slate-300 transition hover:bg-white/10 hover:text-white"
+              >
+                <Download className="h-3.5 w-3.5" />
+                Export JSON
+              </button>
+              {!isLiveSupabaseSession && (
                 <button
                   type="button"
-                  onClick={handleExportJson}
-                  className="inline-flex items-center gap-1.5 rounded-xl border border-white/10 bg-white/5 px-3 py-2 text-xs font-medium text-slate-200 transition hover:bg-white/10"
+                  onClick={() => {
+                    if (
+                      window.confirm(
+                        "Clear all locally saved scores and custom games on this device?"
+                      )
+                    ) {
+                      clearLocalData();
+                    }
+                  }}
+                  className="inline-flex items-center gap-1.5 rounded-xl border border-rose-500/25 bg-rose-500/10 px-3 py-2 text-xs font-medium text-rose-200 transition hover:bg-rose-500/20"
                 >
-                  <Download className="h-3.5 w-3.5" />
-                  Export JSON
+                  <Trash2 className="h-3.5 w-3.5" />
+                  Clear Local Data
                 </button>
-                {!isLiveSupabaseSession && (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      if (
-                        window.confirm(
-                          "Clear all locally saved scores and custom games on this device?"
-                        )
-                      ) {
-                        clearLocalData();
-                      }
-                    }}
-                    className="inline-flex items-center gap-1.5 rounded-xl border border-rose-500/25 bg-rose-500/10 px-3 py-2 text-xs font-medium text-rose-200 transition hover:bg-rose-500/20"
-                  >
-                    <Trash2 className="h-3.5 w-3.5" />
-                    Clear Local Data
-                  </button>
-                )}
-              </div>
+              )}
             </div>
           </div>
-        </div>
+        </form>
 
         {/* Mobile PWA Install & Share Sheet Setup */}
         <MobileShareSetupCard />
