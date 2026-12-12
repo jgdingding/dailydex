@@ -44,6 +44,11 @@ export default function AuthCallbackPage() {
       }
 
       const code = searchParams.get("code");
+      const tokenHash = searchParams.get("token_hash");
+      const otpType = searchParams.get("type");
+      const accessToken = hashParams.get("access_token");
+      const refreshToken = hashParams.get("refresh_token");
+
       if (code) {
         let promise = exchangePromises.get(code);
         if (!promise) {
@@ -63,6 +68,44 @@ export default function AuthCallbackPage() {
           );
           return;
         }
+      } else if (tokenHash && otpType) {
+        let promise = exchangePromises.get(tokenHash);
+        if (!promise) {
+          promise = supabase.auth
+            .verifyOtp({
+              token_hash: tokenHash,
+              type: otpType as "magiclink" | "email" | "signup" | "recovery",
+            })
+            .then(({ error }) => ({
+              error: error ? { message: error.message } : null,
+            }));
+          exchangePromises.set(tokenHash, promise);
+        }
+        const { error } = await promise;
+        if (error) {
+          if (active) setMessage(error.message);
+          redirectTimer = window.setTimeout(
+            () => router.replace("/login"),
+            2000
+          );
+          return;
+        }
+      } else if (accessToken && refreshToken) {
+        const { error } = await supabase.auth.setSession({
+          access_token: accessToken,
+          refresh_token: refreshToken,
+        });
+        if (error) {
+          if (active) setMessage(error.message);
+          redirectTimer = window.setTimeout(
+            () => router.replace("/login"),
+            2000
+          );
+          return;
+        }
+      } else {
+        // Wait for Supabase client to finish any implicit hash initialization
+        await supabase.auth.getSession();
       }
 
       if (active) router.replace("/");

@@ -149,6 +149,9 @@ interface DailydexContextValue {
     password: string,
     displayName: string
   ) => Promise<{ ok: boolean; signedIn?: boolean; message: string }>;
+  signInWithSupabaseMagicLink: (
+    email: string
+  ) => Promise<{ ok: boolean; message: string }>;
   signInWithSupabaseGoogle: () => Promise<{ ok: boolean; message: string }>;
   signOut: () => Promise<void>;
   clearLocalData: () => void;
@@ -1216,6 +1219,31 @@ export function DailydexProvider({ children }: { children: React.ReactNode }) {
     [hydrateCloudSession]
   );
 
+  const signInWithSupabaseMagicLink = useCallback(
+    async (email: string): Promise<{ ok: boolean; message: string }> => {
+      const supabase = getSupabaseClient();
+      if (!supabase) {
+        return {
+          ok: false,
+          message:
+            "Cloud sync isn't configured on this deployment yet. You can keep using Dailydex locally without signing in!",
+        };
+      }
+      const { error } = await supabase.auth.signInWithOtp({
+        email: email.trim(),
+        options: {
+          emailRedirectTo: `${window.location.origin}/auth/callback`,
+        },
+      });
+      if (error) return { ok: false, message: error.message };
+      return {
+        ok: true,
+        message: `Sign-in link sent to ${email.trim()}! Open the email on this device and tap the link to sign in.`,
+      };
+    },
+    []
+  );
+
   const signInWithSupabaseGoogle = useCallback(async () => {
     const supabase = getSupabaseClient();
     if (!supabase) {
@@ -1305,6 +1333,7 @@ export function DailydexProvider({ children }: { children: React.ReactNode }) {
       updateProfile,
       signInWithSupabasePassword,
       signUpWithSupabasePassword,
+      signInWithSupabaseMagicLink,
       signInWithSupabaseGoogle,
       signOut,
       clearLocalData,
@@ -1347,6 +1376,7 @@ export function DailydexProvider({ children }: { children: React.ReactNode }) {
       updateProfile,
       signInWithSupabasePassword,
       signUpWithSupabasePassword,
+      signInWithSupabaseMagicLink,
       signInWithSupabaseGoogle,
       signOut,
       clearLocalData,

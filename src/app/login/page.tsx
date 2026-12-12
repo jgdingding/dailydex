@@ -3,7 +3,14 @@
 import React, { useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { ArrowLeft, Cloud, Grid2X2, KeyRound, Loader2 } from "lucide-react";
+import {
+  ArrowLeft,
+  Cloud,
+  Grid2X2,
+  KeyRound,
+  Loader2,
+  Mail,
+} from "lucide-react";
 import { useDailydex } from "@/lib/store/DailydexProvider";
 
 export default function LoginPage() {
@@ -14,9 +21,11 @@ export default function LoginPage() {
     cloudUserEmail,
     signInWithSupabasePassword,
     signUpWithSupabasePassword,
+    signInWithSupabaseMagicLink,
     signInWithSupabaseGoogle,
   } = useDailydex();
 
+  const [authMode, setAuthMode] = useState<"magic" | "password">("magic");
   const [isSignUp, setIsSignUp] = useState(false);
   const [fullName, setFullName] = useState("");
   const [email, setEmail] = useState("");
@@ -43,10 +52,16 @@ export default function LoginPage() {
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!email.trim() || !password) return;
+    if (!email.trim()) return;
+    if (authMode === "password" && !password) return;
     setSubmitting(true);
     setStatusMsg(null);
     try {
+      if (authMode === "magic") {
+        const res = await signInWithSupabaseMagicLink(email.trim());
+        setStatusMsg({ ok: res.ok, text: res.message });
+        return;
+      }
       const res = isSignUp
         ? await signUpWithSupabasePassword(email.trim(), password, fullName)
         : await signInWithSupabasePassword(email.trim(), password);
@@ -147,13 +162,45 @@ export default function LoginPage() {
 
             <div className="flex items-center gap-3 text-[11px] text-slate-500">
               <div className="h-px flex-1 bg-white/10" />
-              <span>or use email</span>
+              <span>or sign in with email</span>
               <div className="h-px flex-1 bg-white/10" />
+            </div>
+
+            {/* Magic Link vs Password Toggle */}
+            <div className="grid grid-cols-2 gap-1 rounded-xl border border-white/8 bg-[#090b10] p-1">
+              <button
+                type="button"
+                onClick={() => {
+                  setAuthMode("magic");
+                  setStatusMsg(null);
+                }}
+                className={`rounded-lg py-1.5 text-xs font-semibold transition ${
+                  authMode === "magic"
+                    ? "bg-white/12 text-white"
+                    : "text-slate-400 hover:text-white"
+                }`}
+              >
+                Magic Link
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setAuthMode("password");
+                  setStatusMsg(null);
+                }}
+                className={`rounded-lg py-1.5 text-xs font-semibold transition ${
+                  authMode === "password"
+                    ? "bg-white/12 text-white"
+                    : "text-slate-400 hover:text-white"
+                }`}
+              >
+                Password
+              </button>
             </div>
 
             <form onSubmit={handleSubmit} className="space-y-3">
 
-            {isSignUp && (
+            {authMode === "password" && isSignUp && (
               <div>
                 <label
                   htmlFor="login-name"
@@ -190,24 +237,26 @@ export default function LoginPage() {
               />
             </div>
 
-            <div>
-              <label
-                htmlFor="login-password"
-                className="mb-1 block text-[11px] text-slate-400"
-              >
-                Password
-              </label>
-              <input
-                id="login-password"
-                type="password"
-                required
-                minLength={6}
-                value={password}
-                onChange={(e) => setPassword(e.target.value)}
-                placeholder="At least 6 characters"
-                className="w-full rounded-xl border border-white/10 bg-[#090b10] px-3.5 py-2.5 text-xs text-white placeholder:text-slate-500 focus:border-emerald-500/60 focus:outline-none"
-              />
-            </div>
+            {authMode === "password" && (
+              <div>
+                <label
+                  htmlFor="login-password"
+                  className="mb-1 block text-[11px] text-slate-400"
+                >
+                  Password
+                </label>
+                <input
+                  id="login-password"
+                  type="password"
+                  required
+                  minLength={6}
+                  value={password}
+                  onChange={(e) => setPassword(e.target.value)}
+                  placeholder="At least 6 characters"
+                  className="w-full rounded-xl border border-white/10 bg-[#090b10] px-3.5 py-2.5 text-xs text-white placeholder:text-slate-500 focus:border-emerald-500/60 focus:outline-none"
+                />
+              </div>
+            )}
 
             {statusMsg && (
               <p
@@ -228,24 +277,32 @@ export default function LoginPage() {
             >
               {submitting ? (
                 <Loader2 className="h-4 w-4 animate-spin" />
+              ) : authMode === "magic" ? (
+                <Mail className="h-3.5 w-3.5" />
               ) : (
                 <KeyRound className="h-3.5 w-3.5" />
               )}
-              {isSignUp ? "Create Account" : "Sign In"}
+              {authMode === "magic"
+                ? "Send Magic Sign-In Link"
+                : isSignUp
+                  ? "Create Account"
+                  : "Sign In"}
             </button>
 
-            <button
-              type="button"
-              onClick={() => {
-                setIsSignUp((v) => !v);
-                setStatusMsg(null);
-              }}
-              className="w-full py-1 text-center text-xs text-slate-400 transition hover:text-emerald-300"
-            >
-              {isSignUp
-                ? "Already have an account? Sign in"
-                : "Need an account? Create one"}
-            </button>
+            {authMode === "password" && (
+              <button
+                type="button"
+                onClick={() => {
+                  setIsSignUp((v) => !v);
+                  setStatusMsg(null);
+                }}
+                className="w-full py-1 text-center text-xs text-slate-400 transition hover:text-emerald-300"
+              >
+                {isSignUp
+                  ? "Already have an account? Sign in"
+                  : "Need an account? Create one"}
+              </button>
+            )}
             </form>
           </div>
         )}
