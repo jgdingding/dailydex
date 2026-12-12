@@ -31,7 +31,9 @@ Open [http://localhost:3000](http://localhost:3000).
 
 ## Connecting Supabase (Production Cloud Sync)
 
-1. Create a Supabase project and run [`supabase/schema.sql`](supabase/schema.sql) in the SQL Editor (creates tables, RLS policies, signup profile trigger, and built-in games).
+1. Create a Supabase project. Database migrations live in [`supabase/migrations/`](supabase/migrations/) and are applied automatically during `npm run build` via [`scripts/migrate.mjs`](scripts/migrate.mjs) whenever `DATABASE_URL` is set.
+   - In **Vercel → Settings → Environment Variables**, add `DATABASE_URL` using your Supabase **Session pooler** URI (**Supabase Dashboard → Connect → Session pooler**, port `5432`, replacing `[YOUR-PASSWORD]`).
+   - Locally (when `DATABASE_URL` isn't set), `scripts/migrate.mjs` skips cleanly.
 2. In Supabase Auth → URL Configuration, add `http://localhost:3000/auth/callback` (and your Vercel domain `/auth/callback`) to **Redirect URLs**.
 3. Copy `.env.example` to `.env.local` and set:
    ```env

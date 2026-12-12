@@ -262,9 +262,9 @@ export default function MeProfilePage() {
             </strong>{" "}
             {syncError}
             <p className="mt-1 text-[11px] text-rose-200/80">
-              Make sure you&apos;ve run the latest{" "}
-              <code className="font-mono">supabase/schema.sql</code> in your
-              Supabase SQL Editor.
+              Make sure the latest database migrations in{" "}
+              <code className="font-mono">supabase/migrations/</code> have been
+              applied to your Supabase project.
             </p>
           </div>
         )}

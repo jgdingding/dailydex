@@ -1,6 +1,6 @@
--- Dailydex Production Supabase Schema (v2 — Hardened RLS & Friend Requests)
--- Run this in your Supabase SQL Editor on a fresh project.
--- For existing projects that already ran v1, run `supabase/migration_v2.sql` instead.
+-- Dailydex Baseline & v2 Hardening Migration (100% Idempotent)
+-- Safe to run on both fresh Supabase databases AND existing v1 databases.
+-- Deployed automatically during Vercel builds via scripts/migrate.mjs when DATABASE_URL is set.
 
 create extension if not exists "pgcrypto";
 
@@ -14,6 +14,11 @@ create table if not exists public.profiles (
   tagline text not null default '',
   created_at timestamptz not null default now()
 );
+
+-- Normalize any legacy mixed-case usernames before creating case-insensitive unique index
+update public.profiles
+set username = lower(username)
+where username <> lower(username);
 
 create unique index if not exists profiles_username_lower_uidx
   on public.profiles (lower(username));
@@ -95,6 +100,19 @@ create table if not exists public.friendships (
   created_at timestamptz not null default now(),
   check (requester_id <> addressee_id)
 );
+
+alter table public.friendships alter column status set default 'pending';
+
+-- Deduplicate any reciprocal (A,B) + (B,A) rows from v1 before adding the symmetric unique index
+delete from public.friendships f
+using public.friendships f2
+where least(f.requester_id, f.addressee_id) = least(f2.requester_id, f2.addressee_id)
+  and greatest(f.requester_id, f.addressee_id) = greatest(f2.requester_id, f2.addressee_id)
+  and f.id <> f2.id
+  and (
+    (f2.status = 'accepted' and f.status <> 'accepted')
+    or (f2.status = f.status and (f2.created_at < f.created_at or (f2.created_at = f.created_at and f2.id < f.id)))
+  );
 
 -- Canonical symmetric unique constraint so (A, B) and (B, A) cannot both exist
 create unique index if not exists friendships_pair_uidx
