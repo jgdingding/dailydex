@@ -67,8 +67,25 @@ https://perceptle.com`,
     expect(res!.gameId).toBe("perceptle");
     expect(res!.puzzleNumber).toBe("144");
     expect(res!.scoreValue).toBe(71);
+    expect(res!.normalizedScore).toBe(71);
     expect(res!.scoreDisplay).toBe("B (71)");
     expect(res!.metadata?.grade).toBe("B");
+
+    // Perceptle with modifier emoji (e.g. 🃏) between puzzle # and grade
+    const withJoker = parseGameShareText(
+      `Perceptle #147 🃏 - D (52)
+🔢 97  🎯 1  📐 98  🥁 10  ✂️ 55
+https://perceptle.com`,
+      REF_DATE
+    );
+    expect(withJoker).not.toBeNull();
+    expect(withJoker!.gameId).toBe("perceptle");
+    expect(withJoker!.puzzleNumber).toBe("147");
+    expect(withJoker!.scoreValue).toBe(52);
+    expect(withJoker!.normalizedScore).toBe(52);
+    expect(withJoker!.scoreDisplay).toBe("D (52)");
+    expect(withJoker!.metadata?.grade).toBe("D");
+    expect(withJoker!.metadata?.categoryScores).toEqual([97, 1, 98, 10, 55]);
   });
 
   it("parses DailyOrbs with 6-orb win threshold, bonus orbs, and under-6 loss", () => {

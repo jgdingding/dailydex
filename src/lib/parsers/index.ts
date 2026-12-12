@@ -151,18 +151,25 @@ const PARSERS: GameParser[] = [
     },
   },
 
-  // 4. Perceptle (score/grade only)
+  // 4. Perceptle (score/grade only; supports optional modifier emojis like 🃏 after #number)
   {
     gameId: "perceptle",
     match: (text) => /perceptle/i.test(text),
     parse: (text, refDate) => {
       const lines = extractLines(text);
-      const headerMatch = text.match(
-        /perceptle\s*#?(\d+)\s*[-–—]\s*([A-F][+-]?)\s*\((\d+)\)/i
+      const headerLine = lines.find((l) => /perceptle/i.test(l)) ?? lines[0] ?? text;
+      const headerMatch = headerLine.match(
+        /perceptle\s*#?(\d+)[^\n-–—]*[-–—]\s*([SABCDEF][+-]?)\s*\((\d{1,3})\)/i
       );
-      const numMatch = text.match(/perceptle\s*#?(\d+)/i);
-      const grade = headerMatch?.[2]?.toUpperCase();
-      const scoreValue = headerMatch ? Number(headerMatch[3]) : null;
+      const fallbackGradeMatch =
+        !headerMatch
+          ? headerLine.match(/\b([SABCDEF][+-]?)\s*\((\d{1,3})\)/i)
+          : null;
+      const fallbackParenScoreMatch =
+        !headerMatch && !fallbackGradeMatch
+          ? headerLine.match(/\((\d{1,3})\)/)
+          : null;
+      const numMatch = headerLine.match(/perceptle\s*#?(\d+)/i);
       const emojiLine =
         lines.find(
           (l) => !/perceptle|https?:\/\//i.test(l) && /\d+/.test(l)
@@ -170,6 +177,20 @@ const PARSERS: GameParser[] = [
       const categoryScores = Array.from(emojiLine.matchAll(/\b(\d{1,3})\b/g)).map(
         (m) => Number(m[1])
       );
+
+      const grade = (headerMatch?.[2] ?? fallbackGradeMatch?.[1])?.toUpperCase();
+      const scoreValue = headerMatch
+        ? Number(headerMatch[3])
+        : fallbackGradeMatch
+          ? Number(fallbackGradeMatch[2])
+          : fallbackParenScoreMatch
+            ? Number(fallbackParenScoreMatch[1])
+            : categoryScores.length > 0
+              ? Math.round(
+                  categoryScores.reduce((a, b) => a + b, 0) /
+                    categoryScores.length
+                )
+              : null;
 
       return {
         gameId: "perceptle",
