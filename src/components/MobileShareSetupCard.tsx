@@ -374,127 +374,193 @@ export function MobileShareSetupCard() {
                   </div>
                 )}
 
-                {/* Visual 4-Block Silent Shortcuts Blueprint */}
-                <div className="space-y-2 rounded-2xl border border-white/10 bg-[#090b10] p-3.5">
-                  <div className="mb-1 flex flex-wrap items-center justify-between gap-1 text-[11px]">
-                    <span className="font-semibold text-white">
-                      2. Build these 4 blocks in Apple Shortcuts
-                    </span>
-                    <span className="rounded-full bg-white/8 px-2 py-0.5 text-[10px] text-slate-400">
-                      Tap ⓘ at bottom → Show in Share Sheet
-                    </span>
+                {/* Pre-Built Downloadable Apple Shortcut Template */}
+                <div className="space-y-3 rounded-2xl border border-violet-500/30 bg-gradient-to-br from-violet-500/[0.1] via-[#0b0f18] to-[#090b10] p-4">
+                  <div className="flex flex-col justify-between gap-3 sm:flex-row sm:items-center">
+                    <div>
+                      <p className="text-xs font-bold text-white">
+                        2. Download the Ready-Made Apple Shortcut
+                      </p>
+                      <p className="mt-0.5 text-[11px] text-slate-300">
+                        Skip building blocks by hand — import our pre-built{" "}
+                        <strong className="text-white">
+                          Log to DailyDex
+                        </strong>{" "}
+                        template directly into Apple Shortcuts.
+                      </p>
+                    </div>
+                    <a
+                      href="/shortcuts/Log-to-DailyDex.shortcut"
+                      download="Log to DailyDex.shortcut"
+                      className="inline-flex shrink-0 items-center justify-center gap-1.5 rounded-xl bg-violet-500 px-3.5 py-2 text-xs font-bold text-white shadow-lg shadow-violet-500/20 transition hover:bg-violet-400"
+                    >
+                      <Download className="h-3.5 w-3.5" />
+                      Download Shortcut Template
+                    </a>
                   </div>
 
-                  {/* Block 1: Receive */}
-                  <div className="rounded-xl border border-sky-500/25 bg-[#121826] px-3 py-2.5">
-                    <div className="flex flex-wrap items-center gap-1.5 text-xs">
-                      <span className="inline-flex h-5 w-5 items-center justify-center rounded-md bg-sky-500/20 text-[11px]">
-                        📥
-                      </span>
-                      <span className="text-slate-300">Receive</span>
-                      <span className="rounded-md bg-sky-500/20 px-1.5 py-0.5 font-medium text-sky-200">
-                        Text, Rich Text, and URLs
-                      </span>
-                      <span className="text-slate-300">input from</span>
-                      <span className="rounded-md bg-sky-500/20 px-1.5 py-0.5 font-medium text-sky-200">
-                        Share Sheet
-                      </span>
-                    </div>
-                  </div>
+                  <ol className="list-decimal space-y-1.5 pl-4 text-[11px] text-slate-300">
+                    <li>
+                      Tap <strong className="text-white">Download Shortcut Template</strong>{" "}
+                      above, then tap the downloaded file in Safari&apos;s
+                      Downloads menu to open it in{" "}
+                      <strong className="text-white">Shortcuts</strong> and tap{" "}
+                      <strong className="text-white">Add Shortcut</strong>.
+                    </li>
+                    <li>
+                      Tap the <strong className="text-white">•••</strong> icon
+                      on <strong className="text-white">Log to DailyDex</strong>{" "}
+                      to edit it, find{" "}
+                      <code className="rounded bg-amber-500/20 px-1.5 py-0.5 font-mono text-[11px] font-semibold text-amber-200">
+                        InsertCustomURL
+                      </code>
+                      , and replace it with your personal Shortcut URL copied in
+                      Step 1.
+                    </li>
+                    <li>
+                      Tap <strong className="text-white">Done</strong> — you can
+                      now share any daily game result from your iPhone and pick{" "}
+                      <strong className="text-white">Log to DailyDex</strong>!
+                    </li>
+                  </ol>
 
-                  <div className="pl-5 text-[10px] text-slate-600">↓</div>
-
-                  {/* Block 2: Combine Text */}
-                  <div className="rounded-xl border border-amber-500/25 bg-[#121826] px-3 py-2.5">
-                    <div className="flex flex-wrap items-center gap-1.5 text-xs">
-                      <span className="inline-flex h-5 w-5 items-center justify-center rounded-md bg-amber-500/20 text-[11px]">
-                        📝
-                      </span>
-                      <span className="font-medium text-white">Combine</span>
-                      <span className="rounded-md bg-sky-500/20 px-1.5 py-0.5 font-medium text-sky-200">
-                        Shortcut Input
-                      </span>
-                      <span className="text-slate-300">with</span>
-                      <span className="rounded-md bg-amber-500/20 px-1.5 py-0.5 font-medium text-amber-200">
-                        New Lines
-                      </span>
-                    </div>
-                  </div>
-
-                  <div className="pl-5 text-[10px] text-slate-600">↓</div>
-
-                  {/* Block 3: Get Contents of URL */}
-                  <div className="space-y-2 rounded-xl border border-emerald-500/35 bg-[#121826] px-3 py-2.5">
-                    <div className="flex flex-wrap items-center gap-1.5 text-xs">
-                      <span className="inline-flex h-5 w-5 items-center justify-center rounded-md bg-emerald-500/20 text-[11px]">
-                        ⚡
-                      </span>
-                      <span className="font-medium text-white">
-                        Get Contents of
-                      </span>
-                      <span className="rounded-md bg-emerald-500/20 px-1.5 py-0.5 font-mono text-[11px] text-emerald-200">
-                        [Paste your Shortcut URL from Step 1]
-                      </span>
-                    </div>
-                    <div className="space-y-1 rounded-lg border border-white/8 bg-[#090b10] px-2.5 py-2 text-[11px]">
-                      <div className="flex items-center justify-between">
-                        <span className="text-slate-400">
-                          Tap <strong>&gt;</strong> to expand options:
-                        </span>
-                      </div>
-                      <div className="flex items-center justify-between border-t border-white/5 pt-1">
-                        <span className="text-slate-400">Method</span>
-                        <span className="font-mono font-semibold text-white">
-                          POST
-                        </span>
-                      </div>
-                      <div className="flex items-center justify-between border-t border-white/5 pt-1">
-                        <span className="text-slate-400">Request Body</span>
-                        <span className="font-mono font-semibold text-white">
-                          JSON
-                        </span>
-                      </div>
-                      <div className="flex items-center justify-between border-t border-white/5 pt-1">
-                        <span className="text-slate-400">
-                          Add new field (Text)
-                        </span>
-                        <span className="flex items-center gap-1.5">
-                          <code className="rounded bg-white/10 px-1.5 py-0.5 font-mono text-emerald-300">
-                            text
-                          </code>
-                          <span className="text-slate-500">=</span>
-                          <span className="rounded bg-amber-500/20 px-1.5 py-0.5 font-medium text-amber-200">
-                            Combined Text
-                          </span>
-                        </span>
-                      </div>
-                    </div>
-                  </div>
-
-                  <div className="pl-5 text-[10px] text-slate-600">↓</div>
-
-                  {/* Block 4: Show Notification */}
-                  <div className="rounded-xl border border-violet-500/25 bg-[#121826] px-3 py-2.5">
-                    <div className="flex flex-wrap items-center gap-1.5 text-xs">
-                      <span className="inline-flex h-5 w-5 items-center justify-center rounded-md bg-violet-500/20 text-[11px]">
-                        🔔
-                      </span>
-                      <span className="font-medium text-white">
-                        Show Notification
-                      </span>
-                      <span className="rounded-md bg-emerald-500/20 px-1.5 py-0.5 font-medium text-emerald-200">
-                        Contents of URL
-                      </span>
-                    </div>
-                    <p className="mt-1 text-[10px] text-slate-400">
-                      Pops a clean banner like{" "}
-                      <span className="text-emerald-300">
-                        ✅ Logged Perceptle #147: D (52) • 52/100
-                      </span>{" "}
-                      and updates your Home Screen web app automatically.
-                    </p>
+                  <div className="rounded-xl border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-[11px] font-medium text-amber-200">
+                    ⚠️ Important: Make sure to replace{" "}
+                    <code className="font-mono font-bold text-amber-100">
+                      InsertCustomURL
+                    </code>{" "}
+                    with your own personal Shortcut URL from Step 1 — otherwise
+                    the Shortcut won&apos;t know which Dailydex account to log
+                    scores to.
                   </div>
                 </div>
+
+                {/* Collapsible Manual 4-Block Blueprint */}
+                <details className="rounded-2xl border border-white/10 bg-[#090b10] p-3.5">
+                  <summary className="cursor-pointer select-none text-[11px] font-semibold text-slate-300 hover:text-white">
+                    Or build / inspect the 4 blocks manually in Apple Shortcuts
+                  </summary>
+                  <div className="mt-3 space-y-2">
+                    <div className="mb-1 flex flex-wrap items-center justify-between gap-1 text-[11px]">
+                      <span className="font-semibold text-white">
+                        4-Block Visual Blueprint
+                      </span>
+                      <span className="rounded-full bg-white/8 px-2 py-0.5 text-[10px] text-slate-400">
+                        Tap ⓘ at bottom → Show in Share Sheet
+                      </span>
+                    </div>
+
+                    {/* Block 1: Receive */}
+                    <div className="rounded-xl border border-sky-500/25 bg-[#121826] px-3 py-2.5">
+                      <div className="flex flex-wrap items-center gap-1.5 text-xs">
+                        <span className="inline-flex h-5 w-5 items-center justify-center rounded-md bg-sky-500/20 text-[11px]">
+                          📥
+                        </span>
+                        <span className="text-slate-300">Receive</span>
+                        <span className="rounded-md bg-sky-500/20 px-1.5 py-0.5 font-medium text-sky-200">
+                          Text, Rich Text, and URLs
+                        </span>
+                        <span className="text-slate-300">input from</span>
+                        <span className="rounded-md bg-sky-500/20 px-1.5 py-0.5 font-medium text-sky-200">
+                          Share Sheet
+                        </span>
+                      </div>
+                    </div>
+
+                    <div className="pl-5 text-[10px] text-slate-600">↓</div>
+
+                    {/* Block 2: Combine Text */}
+                    <div className="rounded-xl border border-amber-500/25 bg-[#121826] px-3 py-2.5">
+                      <div className="flex flex-wrap items-center gap-1.5 text-xs">
+                        <span className="inline-flex h-5 w-5 items-center justify-center rounded-md bg-amber-500/20 text-[11px]">
+                          📝
+                        </span>
+                        <span className="font-medium text-white">Combine</span>
+                        <span className="rounded-md bg-sky-500/20 px-1.5 py-0.5 font-medium text-sky-200">
+                          Shortcut Input
+                        </span>
+                        <span className="text-slate-300">with</span>
+                        <span className="rounded-md bg-amber-500/20 px-1.5 py-0.5 font-medium text-amber-200">
+                          New Lines
+                        </span>
+                      </div>
+                    </div>
+
+                    <div className="pl-5 text-[10px] text-slate-600">↓</div>
+
+                    {/* Block 3: Get Contents of URL */}
+                    <div className="space-y-2 rounded-xl border border-emerald-500/35 bg-[#121826] px-3 py-2.5">
+                      <div className="flex flex-wrap items-center gap-1.5 text-xs">
+                        <span className="inline-flex h-5 w-5 items-center justify-center rounded-md bg-emerald-500/20 text-[11px]">
+                          ⚡
+                        </span>
+                        <span className="font-medium text-white">
+                          Get Contents of
+                        </span>
+                        <span className="rounded-md bg-emerald-500/20 px-1.5 py-0.5 font-mono text-[11px] text-emerald-200">
+                          [Paste your Shortcut URL from Step 1]
+                        </span>
+                      </div>
+                      <div className="space-y-1 rounded-lg border border-white/8 bg-[#090b10] px-2.5 py-2 text-[11px]">
+                        <div className="flex items-center justify-between">
+                          <span className="text-slate-400">
+                            Tap <strong>&gt;</strong> to expand options:
+                          </span>
+                        </div>
+                        <div className="flex items-center justify-between border-t border-white/5 pt-1">
+                          <span className="text-slate-400">Method</span>
+                          <span className="font-mono font-semibold text-white">
+                            POST
+                          </span>
+                        </div>
+                        <div className="flex items-center justify-between border-t border-white/5 pt-1">
+                          <span className="text-slate-400">Request Body</span>
+                          <span className="font-mono font-semibold text-white">
+                            JSON
+                          </span>
+                        </div>
+                        <div className="flex items-center justify-between border-t border-white/5 pt-1">
+                          <span className="text-slate-400">
+                            Add new field (Text)
+                          </span>
+                          <span className="flex items-center gap-1.5">
+                            <code className="rounded bg-white/10 px-1.5 py-0.5 font-mono text-emerald-300">
+                              text
+                            </code>
+                            <span className="text-slate-500">=</span>
+                            <span className="rounded bg-amber-500/20 px-1.5 py-0.5 font-medium text-amber-200">
+                              Combined Text
+                            </span>
+                          </span>
+                        </div>
+                      </div>
+                    </div>
+
+                    <div className="pl-5 text-[10px] text-slate-600">↓</div>
+
+                    {/* Block 4: Show Notification */}
+                    <div className="rounded-xl border border-violet-500/25 bg-[#121826] px-3 py-2.5">
+                      <div className="flex flex-wrap items-center gap-1.5 text-xs">
+                        <span className="inline-flex h-5 w-5 items-center justify-center rounded-md bg-violet-500/20 text-[11px]">
+                          🔔
+                        </span>
+                        <span className="font-medium text-white">
+                          Show Notification
+                        </span>
+                        <span className="rounded-md bg-emerald-500/20 px-1.5 py-0.5 font-medium text-emerald-200">
+                          Contents of URL
+                        </span>
+                      </div>
+                      <p className="mt-1 text-[10px] text-slate-400">
+                        Pops a clean banner like{" "}
+                        <span className="text-emerald-300">
+                          ✅ Logged Perceptle #147: D (52) • 52/100
+                        </span>{" "}
+                        and updates your Home Screen web app automatically.
+                      </p>
+                    </div>
+                  </div>
+                </details>
               </div>
             ) : (
               <div className="space-y-4">
