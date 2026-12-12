@@ -4,7 +4,86 @@ import type {
   ParsedGameResult,
   ScoringKind,
 } from "@/types/dailydex";
-import { extractDateFromText } from "@/lib/utils/date";
+import {
+  addDays,
+  extractDateFromText,
+  isValidDateKey,
+  toLocalDateKey,
+} from "@/lib/utils/date";
+
+/**
+ * Verified puzzle-number -> date anchors for fixed daily-cadence numbered games.
+ * Allows automatic backfilling when a share text has `#N` without an explicit calendar date.
+ */
+export const PUZZLE_DATE_ANCHORS: Record<
+  string,
+  { number: number; date: string }
+> = {
+  perceptle: { number: 147, date: "2026-12-11" },
+  "more-less": { number: 467, date: "2026-12-08" },
+  krillion: { number: 147, date: "2026-12-08" },
+  redactle: { number: 1704, date: "2026-12-08" },
+  "nyt-wordle": { number: 0, date: "2021-06-19" },
+  "nyt-connections": { number: 1, date: "2023-06-12" },
+  "nyt-strands": { number: 1, date: "2024-03-04" },
+};
+
+export interface PuzzleAnchorEntry {
+  gameId: string;
+  date: string;
+  puzzleNumber?: string;
+}
+
+export function inferDateFromPuzzleNumber(
+  gameId: string,
+  rawPuzzleNumber: string | undefined,
+  refDate: Date = new Date(),
+  existingEntries: PuzzleAnchorEntry[] = []
+): string | null {
+  if (!rawPuzzleNumber) return null;
+  const targetNum = Number(rawPuzzleNumber.replace(/,/g, "").trim());
+  if (!Number.isInteger(targetNum) || targetNum < 0) return null;
+
+  let anchor = PUZZLE_DATE_ANCHORS[gameId] ?? null;
+
+  // Dynamic fallback: infer from the user's own most recent logged entry with a puzzleNumber
+  if (!anchor && existingEntries.length > 0) {
+    const candidates = existingEntries
+      .filter(
+        (e) =>
+          e.gameId === gameId &&
+          isValidDateKey(e.date) &&
+          typeof e.puzzleNumber === "string" &&
+          /^\d[\d,]*$/.test(e.puzzleNumber.trim())
+      )
+      .sort((a, b) => b.date.localeCompare(a.date));
+
+    if (candidates.length > 0) {
+      const num = Number(candidates[0].puzzleNumber!.replace(/,/g, "").trim());
+      if (Number.isInteger(num) && num >= 0) {
+        anchor = { number: num, date: candidates[0].date };
+      }
+    }
+  }
+
+  if (!anchor) return null;
+
+  const delta = targetNum - anchor.number;
+  // Sanity limit: avoid inferring across absurdly huge gaps
+  if (Math.abs(delta) > 3650) return null;
+
+  const candidate = addDays(anchor.date, delta);
+  if (!isValidDateKey(candidate)) return null;
+
+  const refKey = toLocalDateKey(refDate);
+  const maxAllowed = addDays(refKey, 1); // Allow +1d for early-timezone puzzle releases
+  const minAllowed = addDays(refKey, -1825); // Up to 5 years of backfill
+  if (candidate > maxAllowed || candidate < minAllowed) {
+    return null;
+  }
+
+  return candidate;
+}
 
 interface GameParser {
   gameId: string;
@@ -535,21 +614,64 @@ const PARSERS: GameParser[] = [
     },
   },
 
-  // 13. NYT Spelling Bee (rank-based, no binary win/loss)
+  // 13. NYT Spelling Bee (supports official badge URLs like .../bee.html?d=2026-12-11&l=...&p=51&r=Genius)
   {
     gameId: "nyt-spelling-bee",
     match: (text) =>
-      /spelling-bee/i.test(text) || /spelling\s+bee/i.test(text),
+      /spelling-bee/i.test(text) ||
+      /spelling\s+bee/i.test(text) ||
+      /nytimes\.com\/badges\/games\/v\d+\/bee\.html/i.test(text),
     parse: (text, refDate) => {
+      let badgeDate: string | null = null;
+      let badgeRank: string | null = null;
+      let badgePoints: number | null = null;
+      let badgeLetters: string | null = null;
+      let fromBadgeUrl = false;
+
+      const badgeUrlMatch = text.match(
+        /https?:\/\/(?:www\.)?nytimes\.com\/badges\/games\/v\d+\/bee\.html[^\s]*/i
+      );
+      if (badgeUrlMatch) {
+        try {
+          const parsedUrl = new URL(badgeUrlMatch[0]);
+          fromBadgeUrl = true;
+          const dParam = parsedUrl.searchParams.get("d")?.trim() ?? "";
+          if (isValidDateKey(dParam)) {
+            badgeDate = dParam;
+          }
+          const rParam = parsedUrl.searchParams.get("r")?.trim() ?? "";
+          if (rParam) {
+            badgeRank = rParam
+              .replace(/[_-]+/g, " ")
+              .split(/\s+/)
+              .map((w) => w[0].toUpperCase() + w.slice(1).toLowerCase())
+              .join(" ");
+          }
+          const pParam = parsedUrl.searchParams.get("p")?.trim() ?? "";
+          if (/^\d{1,4}$/.test(pParam)) {
+            badgePoints = Number(pParam);
+          }
+          const lParam = parsedUrl.searchParams.get("l")?.trim() ?? "";
+          if (/^[a-z]{7}$/i.test(lParam)) {
+            badgeLetters = lParam.toUpperCase();
+          }
+        } catch {
+          // Malformed URL; fall through to text heuristics
+        }
+      }
+
       const rankMatch = text.match(
         /\b(queen\s*bee|genius|amazing|great|nice|solid|good)\b/i
       );
-      const rank = rankMatch
-        ? rankMatch[1]
-            .split(/\s+/)
-            .map((w) => w[0].toUpperCase() + w.slice(1).toLowerCase())
-            .join(" ")
-        : "Genius";
+      const rank =
+        badgeRank ??
+        (rankMatch
+          ? rankMatch[1]
+              .split(/\s+/)
+              .map((w) => w[0].toUpperCase() + w.slice(1).toLowerCase())
+              .join(" ")
+          : "Genius");
+
       const rankScores: Record<string, number> = {
         Good: 30,
         Solid: 45,
@@ -559,23 +681,36 @@ const PARSERS: GameParser[] = [
         Genius: 92,
         "Queen Bee": 100,
       };
-      const score = rankScores[rank] ?? 90;
+      const normalized = rankScores[rank] ?? 90;
+      const badgeIcon = rank === "Queen Bee" ? "👑" : "🐝";
+      const scoreDisplay =
+        badgePoints !== null
+          ? `${rank} ${badgeIcon} (${badgePoints} pts)`
+          : `${rank} ${badgeIcon}`;
 
       return {
         gameId: "nyt-spelling-bee",
         parserMode: "built-in",
-        confidence: 0.94,
-        date: extractDateFromText(text, refDate),
+        confidence: fromBadgeUrl ? 0.99 : 0.94,
+        date: badgeDate ?? extractDateFromText(text, refDate),
         outcome: "none",
-        scoreValue: score,
-        scoreMax: 100,
-        scoreDisplay: `${rank} 🐝`,
-        normalizedScore: score,
+        scoreValue: badgePoints ?? normalized,
+        scoreMax: badgePoints !== null ? null : 100,
+        scoreDisplay,
+        normalizedScore: normalized,
         rawText: text.trim(),
-        metadata: { rank },
-        detectedNotes: [
-          "NYT Spelling Bee links default to Genius—adjust rank anytime if needed.",
-        ],
+        metadata: {
+          rank,
+          ...(badgePoints !== null ? { points: badgePoints } : {}),
+          ...(badgeLetters ? { letters: badgeLetters } : {}),
+        },
+        detectedNotes: fromBadgeUrl
+          ? [
+              `Parsed ${rank}${badgePoints !== null ? ` (${badgePoints} pts)` : ""}${badgeDate ? ` for ${badgeDate}` : ""} from NYT Spelling Bee badge link.`,
+            ]
+          : [
+              "NYT Spelling Bee links default to Genius—adjust rank anytime if needed.",
+            ],
       };
     },
   },
@@ -1144,6 +1279,32 @@ function extractUniversalDetails(rawText: string, refDate: Date) {
   };
 }
 
+function attachInferredDate(
+  result: ParsedGameResult,
+  refDate: Date,
+  existingEntries: PuzzleAnchorEntry[]
+): ParsedGameResult {
+  if (result.date || !result.gameId || !result.puzzleNumber) {
+    return result;
+  }
+  const inferred = inferDateFromPuzzleNumber(
+    result.gameId,
+    result.puzzleNumber,
+    refDate,
+    existingEntries
+  );
+  if (!inferred) return result;
+
+  return {
+    ...result,
+    date: inferred,
+    detectedNotes: [
+      ...(result.detectedNotes ?? []),
+      `Date inferred from #${result.puzzleNumber} (${inferred}).`,
+    ],
+  };
+}
+
 /**
  * 3-Layer Smart Paste Parser:
  * 1. Specialized built-in parsers (Routle SF/NYC, MapTap, Perceptle, DailyOrbs, More/Less, Krillion, etc.)
@@ -1153,7 +1314,8 @@ function extractUniversalDetails(rawText: string, refDate: Date) {
 export function parseGameShareText(
   rawText: string,
   refDate: Date = new Date(),
-  knownGames: GameDefinition[] = []
+  knownGames: GameDefinition[] = [],
+  existingEntries: PuzzleAnchorEntry[] = []
 ): ParsedGameResult | null {
   const trimmed = rawText.trim();
   if (!trimmed) return null;
@@ -1161,7 +1323,11 @@ export function parseGameShareText(
   // Layer 1: Built-in specialized parsers
   for (const parser of PARSERS) {
     if (parser.match(trimmed)) {
-      return parser.parse(trimmed, refDate);
+      return attachInferredDate(
+        parser.parse(trimmed, refDate),
+        refDate,
+        existingEntries
+      );
     }
   }
 
@@ -1170,26 +1336,30 @@ export function parseGameShareText(
   const matchedExisting = matchExistingGame(trimmed, knownGames);
 
   if (matchedExisting) {
-    return {
-      gameId: matchedExisting.id,
-      parserMode: matchedExisting.isCustom ? "custom-match" : "built-in",
-      confidence: 0.93,
-      date: details.date,
-      puzzleNumber: details.puzzleNumber,
-      outcome: matchedExisting.hasWinLoss ? details.outcome : "none",
-      scoreValue: details.scoreValue,
-      scoreMax: details.scoreMax,
-      scoreDisplay: details.scoreDisplay,
-      normalizedScore: details.normalizedScore,
-      emojiGrid: details.emojiGrid,
-      rawText: trimmed,
-      metadata: details.metadata,
-      detectedNotes: [
-        matchedExisting.isCustom
-          ? `Matched your custom game "${matchedExisting.name}".`
-          : `Matched catalog game "${matchedExisting.name}".`,
-      ],
-    };
+    return attachInferredDate(
+      {
+        gameId: matchedExisting.id,
+        parserMode: matchedExisting.isCustom ? "custom-match" : "built-in",
+        confidence: 0.93,
+        date: details.date,
+        puzzleNumber: details.puzzleNumber,
+        outcome: matchedExisting.hasWinLoss ? details.outcome : "none",
+        scoreValue: details.scoreValue,
+        scoreMax: details.scoreMax,
+        scoreDisplay: details.scoreDisplay,
+        normalizedScore: details.normalizedScore,
+        emojiGrid: details.emojiGrid,
+        rawText: trimmed,
+        metadata: details.metadata,
+        detectedNotes: [
+          matchedExisting.isCustom
+            ? `Matched your custom game "${matchedExisting.name}".`
+            : `Matched catalog game "${matchedExisting.name}".`,
+        ],
+      },
+      refDate,
+      existingEntries
+    );
   }
 
   const hasSignal =

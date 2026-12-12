@@ -194,13 +194,35 @@ https://redactle.net/`,
     expect(res!.metadata?.duration).toBe("8m0s");
   });
 
-  it("parses NYT Spelling Bee Genius link and Wordle shares", () => {
+  it("parses NYT Spelling Bee badge URLs (Genius & Queen Bee) and Wordle shares", () => {
     const bee = parseGameShareText(
       "https://www.nytimes.com/puzzles/spelling-bee",
       REF_DATE
     );
     expect(bee?.gameId).toBe("nyt-spelling-bee");
     expect(bee?.scoreDisplay).toBe("Genius 🐝");
+
+    const geniusBadge = parseGameShareText(
+      "https://www.nytimes.com/badges/games/v1/bee.html?d=2026-12-11&l=ueiklpy&p=51&r=Genius&c=0a318df7be6d24938a741e246d85d85c&smid=url-share",
+      new Date(2026, 11, 11)
+    );
+    expect(geniusBadge?.gameId).toBe("nyt-spelling-bee");
+    expect(geniusBadge?.date).toBe("2026-12-11");
+    expect(geniusBadge?.scoreDisplay).toBe("Genius 🐝 (51 pts)");
+    expect(geniusBadge?.scoreValue).toBe(51);
+    expect(geniusBadge?.normalizedScore).toBe(92);
+    expect(geniusBadge?.metadata?.rank).toBe("Genius");
+    expect(geniusBadge?.metadata?.points).toBe(51);
+    expect(geniusBadge?.metadata?.letters).toBe("UEIKLPY");
+
+    const queenBeeBadge = parseGameShareText(
+      "https://www.nytimes.com/badges/games/v1/bee.html?d=2026-12-10&l=abcdefg&p=142&r=Queen%20Bee&smid=url-share",
+      new Date(2026, 11, 11)
+    );
+    expect(queenBeeBadge?.gameId).toBe("nyt-spelling-bee");
+    expect(queenBeeBadge?.date).toBe("2026-12-10");
+    expect(queenBeeBadge?.scoreDisplay).toBe("Queen Bee 👑 (142 pts)");
+    expect(queenBeeBadge?.normalizedScore).toBe(100);
 
     const wordle = parseGameShareText(
       `Wordle 1,268 3/6\n\n⬛🟨⬛⬛🟩\n🟨⬛🟩⬛🟩\n🟩🟩🟩🟩🟩`,
@@ -209,6 +231,45 @@ https://redactle.net/`,
     expect(wordle?.gameId).toBe("nyt-wordle");
     expect(wordle?.scoreDisplay).toBe("3/6");
     expect(wordle?.scoreValue).toBe(3);
+  });
+
+  it("infers past dates automatically from puzzle numbers (built-in anchors + user history)", () => {
+    const dec11 = new Date(2026, 11, 11);
+
+    // Built-in anchors: pasting older shares on Dec 11 backfills to their exact date
+    const oldPerceptle = parseGameShareText(
+      `Perceptle #144 - B (71)\n🔢 99  🎯 58  📐 97  🥁 1  ✂️ 100\nhttps://perceptle.com`,
+      dec11
+    );
+    expect(oldPerceptle?.date).toBe("2026-12-08");
+
+    const oldMoreLess = parseGameShareText(
+      `More/Less #465 — 20/25\nhttps://less.gg/moreless`,
+      dec11
+    );
+    expect(oldMoreLess?.date).toBe("2026-12-06");
+
+    const oldKrillion = parseGameShareText(
+      `Krillion #145 🦐\n410\n🦑🫧🐟`,
+      dec11
+    );
+    expect(oldKrillion?.date).toBe("2026-12-06");
+
+    const oldRedactle = parseGameShareText(
+      `I cracked Redactle #1700 in 35 guesses!\nhttps://redactle.net/`,
+      dec11
+    );
+    expect(oldRedactle?.date).toBe("2026-12-04");
+
+    // Dynamic anchor from user's own history for a custom/catalog game (Framed)
+    const oldFramed = parseGameShareText(
+      `Framed #910\n🎥 🟥 🟩 ⬛ ⬛ ⬛ ⬛\nScore: 2/6\nhttps://framed.wtf`,
+      dec11,
+      BUILT_IN_GAMES,
+      [{ gameId: "framed", date: "2026-12-11", puzzleNumber: "912" }]
+    );
+    expect(oldFramed?.gameId).toBe("framed");
+    expect(oldFramed?.date).toBe("2026-12-09");
   });
 
   it("universally auto-parses unseen games like Seedle and matches on repeat pastes", () => {

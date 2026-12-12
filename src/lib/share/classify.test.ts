@@ -27,11 +27,16 @@ describe("Incoming OS Share Sheet Classifier", () => {
     });
   });
 
-  it("classifies NYT Spelling Bee share links as score shares", () => {
+  it("classifies NYT Spelling Bee puzzle and badge share links as score shares", () => {
     const res = classifyIncomingShare({
       url: "https://www.nytimes.com/puzzles/spelling-bee",
     });
     expect(res.kind).toBe("score");
+
+    const badge = classifyIncomingShare({
+      url: "https://www.nytimes.com/badges/games/v1/bee.html?d=2026-12-11&l=ueiklpy&p=51&r=Genius&c=0a318df7be6d24938a741e246d85d85c&smid=url-share",
+    });
+    expect(badge.kind).toBe("score");
   });
 
   it("classifies bare game URLs as game-link imports and text scores as score shares", () => {

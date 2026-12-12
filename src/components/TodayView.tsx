@@ -142,8 +142,8 @@ export function TodayView({
 
   const inlineParsed = useMemo(() => {
     if (!inlinePaste.trim()) return null;
-    return parseGameShareText(inlinePaste, new Date(), allGames);
-  }, [inlinePaste, allGames]);
+    return parseGameShareText(inlinePaste, new Date(), allGames, myEntries);
+  }, [inlinePaste, allGames, myEntries]);
 
   const inlineDetectedGame = inlineParsed?.gameId
     ? gamesById[inlineParsed.gameId]

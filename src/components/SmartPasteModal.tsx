@@ -31,7 +31,8 @@ export function SmartPasteModal({
   onClose,
   onSaved,
 }: SmartPasteModalProps) {
-  const { allGames, gamesById, upsertEntry, addCustomGame } = useDailydex();
+  const { allGames, gamesById, myEntries, upsertEntry, addCustomGame } =
+    useDailydex();
   const [rawText, setRawText] = useState(initialText);
   const [overrideDate, setOverrideDate] = useState(selectedDate);
   const [editingDetected, setEditingDetected] = useState(false);
@@ -53,8 +54,8 @@ export function SmartPasteModal({
 
   const parsed = useMemo(() => {
     if (!rawText.trim()) return null;
-    return parseGameShareText(rawText, new Date(), allGames);
-  }, [rawText, allGames]);
+    return parseGameShareText(rawText, new Date(), allGames, myEntries);
+  }, [rawText, allGames, myEntries]);
 
   const fallback = useMemo(() => {
     if (!rawText.trim() || parsed) return null;

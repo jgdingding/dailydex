@@ -761,6 +761,16 @@ export function getSamplePastesForDate(
   const mmddyyyy = `${String(m).padStart(2, "0")}/${String(d).padStart(2, "0")}/${y}`;
   const yymmdd = `${String(y).slice(-2)}${String(m).padStart(2, "0")}${String(d).padStart(2, "0")}`;
 
+  // Align numbered sample puzzle IDs with dateKey so clicking a sample always logs on dateKey
+  const daysSinceDec8 = Math.round(
+    (Date.UTC(y || 2026, (m || 12) - 1, d || 8) - Date.UTC(2026, 11, 8)) /
+      86_400_000
+  );
+  const perceptleNum = Math.max(1, 144 + daysSinceDec8);
+  const moreLessNum = Math.max(1, 467 + daysSinceDec8);
+  const krillionNum = Math.max(1, 147 + daysSinceDec8);
+  const redactleNum = Math.max(1, 1704 + daysSinceDec8);
+
   return [
     {
       label: "Routle SF Muni",
@@ -780,7 +790,7 @@ export function getSamplePastesForDate(
     {
       label: "Perceptle",
       gameId: "perceptle",
-      text: `Perceptle #144 - B (71)\n🔢 99  🎯 58  📐 97  🥁 1  ✂️ 100\nhttps://perceptle.com`,
+      text: `Perceptle #${perceptleNum} - B (71)\n🔢 99  🎯 58  📐 97  🥁 1  ✂️ 100\nhttps://perceptle.com`,
     },
     {
       label: "DailyOrbs",
@@ -790,12 +800,12 @@ export function getSamplePastesForDate(
     {
       label: "More/Less",
       gameId: "more-less",
-      text: `More/Less #467 — 21/25\n\n🟩🟩🟩🟩🟩 Google Searches\n🟩🟩🟩🟩🟥 Spotify Streams\n🟩🟩🟩🟩🟩 Movie Ratings\n🟥🟩🟥🟩🟩 Prices\n🟩🟩🟩🟩🟥 Trivia\n\nPlay Today's Game: https://less.gg/moreless`,
+      text: `More/Less #${moreLessNum} — 21/25\n\n🟩🟩🟩🟩🟩 Google Searches\n🟩🟩🟩🟩🟥 Spotify Streams\n🟩🟩🟩🟩🟩 Movie Ratings\n🟥🟩🟥🟩🟩 Prices\n🟩🟩🟩🟩🟥 Trivia\n\nPlay Today's Game: https://less.gg/moreless`,
     },
     {
       label: "Krillion",
       gameId: "krillion",
-      text: `Krillion #147 🦐\n365\n\n🦑🫧🐟🏮🦑🦑🦑`,
+      text: `Krillion #${krillionNum} 🦐\n365\n\n🦑🫧🐟🏮🦑🦑🦑`,
     },
     {
       label: "Minute Cryptic",
@@ -805,7 +815,7 @@ export function getSamplePastesForDate(
     {
       label: "Redactle",
       gameId: "redactle",
-      text: `I cracked Redactle #1704 in 40 guesses!\n🎲 40 | 🔥 4 | Avg 50.01 | Hints: none | ⏱️ 8m0s\n\nhttps://redactle.net/`,
+      text: `I cracked Redactle #${redactleNum} in 40 guesses!\n🎲 40 | 🔥 4 | Avg 50.01 | Hints: none | ⏱️ 8m0s\n\nhttps://redactle.net/`,
     },
     {
       label: "Seedle (Universal)",

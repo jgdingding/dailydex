@@ -61,8 +61,11 @@ export function classifyIncomingShare(
     if (safe) return { kind: "game-link", url: safe };
   }
 
-  // NYT Spelling Bee shares are often ONLY a URL—treat those as score shares!
-  if (/nytimes\.com\/puzzles\/spelling-bee/i.test(combinedText)) {
+  // NYT Spelling Bee shares are often ONLY a URL (either puzzle link or badge link)—treat as score shares!
+  if (
+    /nytimes\.com\/puzzles\/spelling-bee/i.test(combinedText) ||
+    /nytimes\.com\/badges\/games\/v\d+\/bee\.html/i.test(combinedText)
+  ) {
     return { kind: "score", combinedText };
   }
 

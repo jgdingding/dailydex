@@ -37,6 +37,7 @@ function ShareTargetContent() {
     todayKey,
     allGames,
     gamesById,
+    myEntries,
     activeGameIds,
     upsertEntry,
     deleteEntry,
@@ -96,7 +97,8 @@ function ShareTargetContent() {
       const parsed = parseGameShareText(
         classified.combinedText,
         new Date(),
-        allGames
+        allGames,
+        myEntries
       );
 
       if (!parsed) {
@@ -166,6 +168,7 @@ function ShareTargetContent() {
     classified,
     allGames,
     gamesById,
+    myEntries,
     todayKey,
     addCustomGame,
     upsertEntry,

@@ -367,12 +367,14 @@ export async function POST(request: Request) {
   const puzzleSuffix = parsed.puzzleNumber ? ` #${parsed.puzzleNumber}` : "";
   const perfSuffix =
     parsed.normalizedScore !== null ? ` • ${parsed.normalizedScore}/100` : "";
+  const dateSuffix =
+    targetDate !== userTodayKey ? ` (${targetDate})` : "";
   return formatResponse(plain, 200, {
     ok: true,
     gameId,
     gameName,
     scoreDisplay: parsed.scoreDisplay,
     date: targetDate,
-    message: `✅ Logged ${gameName}${puzzleSuffix}: ${parsed.scoreDisplay}${perfSuffix}`,
+    message: `✅ Logged ${gameName}${puzzleSuffix}: ${parsed.scoreDisplay}${perfSuffix}${dateSuffix}`,
   });
 }
