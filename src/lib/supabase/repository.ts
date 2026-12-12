@@ -503,6 +503,36 @@ export async function syncCreateCustomGame(
   return syncUserGame(supabase, userId, game.id, true, sortOrder);
 }
 
+export async function syncUpdateCustomGame(
+  supabase: SupabaseClient,
+  userId: string,
+  game: GameDefinition
+): Promise<SyncResult> {
+  const { error } = await supabase
+    .from("games")
+    .update({
+      name: game.name,
+      short_name: game.shortName,
+      variant: game.variant ?? null,
+      publisher: game.publisher ?? null,
+      category: game.category,
+      url: sanitizeHttpUrl(game.url),
+      icon: game.icon,
+      accent_color: game.accentColor,
+      scoring_kind: game.scoringKind,
+      score_unit: game.scoreUnit,
+      lower_is_better: game.lowerIsBetter,
+      has_win_loss: Boolean(game.hasWinLoss),
+      supports_paste: game.supportsPaste,
+      description: game.description,
+    })
+    .eq("id", game.id)
+    .eq("created_by", userId)
+    .eq("is_system", false);
+  if (error) return { ok: false, error: error.message };
+  return { ok: true };
+}
+
 export async function syncDeleteCustomGame(
   supabase: SupabaseClient,
   userId: string,

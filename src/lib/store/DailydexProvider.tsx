@@ -30,6 +30,7 @@ import {
   findProfileByHandle,
   syncAcceptFriendRequest,
   syncCreateCustomGame,
+  syncUpdateCustomGame,
   syncDeleteCustomGame,
   syncDeleteEntry,
   syncRemoveFriendship,
@@ -126,6 +127,10 @@ interface DailydexContextValue {
   addCustomGame: (
     game: Omit<GameDefinition, "id" | "isCustom" | "createdBy">
   ) => GameDefinition;
+  updateCustomGame: (
+    gameId: string,
+    patch: Partial<Omit<GameDefinition, "id" | "isCustom" | "createdBy">>
+  ) => GameDefinition | null;
   deleteCustomGame: (gameId: string) => void;
   sendFriendRequestByHandle: (
     handle: string
@@ -843,6 +848,78 @@ export function DailydexProvider({ children }: { children: React.ReactNode }) {
     [currentUser.id]
   );
 
+  const updateCustomGame = useCallback(
+    (
+      gameId: string,
+      patch: Partial<Omit<GameDefinition, "id" | "isCustom" | "createdBy">>
+    ): GameDefinition | null => {
+      const existing = stateRef.current.customGames.find(
+        (g) => g.id === gameId
+      );
+      if (!existing) return null;
+
+      const nextName =
+        patch.name !== undefined
+          ? patch.name.trim() || existing.name
+          : existing.name;
+      const nextShortName =
+        patch.shortName !== undefined
+          ? patch.shortName.trim() || nextName.slice(0, 14)
+          : patch.name !== undefined
+            ? nextName.slice(0, 14)
+            : existing.shortName;
+
+      const updated: GameDefinition = {
+        ...existing,
+        ...patch,
+        name: nextName,
+        shortName: nextShortName,
+        url:
+          patch.url !== undefined
+            ? sanitizeHttpUrl(patch.url)
+            : existing.url,
+        icon:
+          patch.icon !== undefined
+            ? patch.icon.trim() || existing.icon
+            : existing.icon,
+        scoreUnit:
+          patch.scoreUnit !== undefined
+            ? patch.scoreUnit.trim() || existing.scoreUnit
+            : existing.scoreUnit,
+        description:
+          patch.description !== undefined
+            ? patch.description.trim()
+            : existing.description,
+      };
+
+      setState((prev) => ({
+        ...prev,
+        customGames: prev.customGames.map((g) =>
+          g.id === gameId ? updated : g
+        ),
+      }));
+
+      const supabase = getSupabaseClient();
+      if (supabase && liveSessionRef.current) {
+        const pendingCreate = pendingGameCreationsRef.current.get(gameId);
+        void (async () => {
+          if (pendingCreate) {
+            await pendingCreate;
+          }
+          const res = await syncUpdateCustomGame(
+            supabase,
+            currentUser.id,
+            updated
+          );
+          if (!res.ok && res.error) setSyncError(res.error);
+        })();
+      }
+
+      return updated;
+    },
+    [currentUser.id]
+  );
+
   const deleteCustomGame = useCallback(
     (gameId: string) => {
       setState((prev) => ({
@@ -1379,6 +1456,7 @@ export function DailydexProvider({ children }: { children: React.ReactNode }) {
       skipGameForDate,
       unskipGameForDate,
       addCustomGame,
+      updateCustomGame,
       deleteCustomGame,
       sendFriendRequestByHandle,
       acceptFriendRequest,
@@ -1421,6 +1499,7 @@ export function DailydexProvider({ children }: { children: React.ReactNode }) {
       skipGameForDate,
       unskipGameForDate,
       addCustomGame,
+      updateCustomGame,
       deleteCustomGame,
       sendFriendRequestByHandle,
       acceptFriendRequest,

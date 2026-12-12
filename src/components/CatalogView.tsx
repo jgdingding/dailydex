@@ -9,15 +9,21 @@ import {
   ExternalLink,
   Link2,
   Loader2,
+  Pencil,
   Plus,
   Search,
   Sparkles,
   Trash2,
+  X,
 } from "lucide-react";
 import { useDailydex } from "@/lib/store/DailydexProvider";
 import { CATEGORY_META } from "@/lib/games/catalog";
 import { sanitizeHttpUrl, urlsMatchSameGame } from "@/lib/utils/url";
-import type { GameCategory, ScoringKind } from "@/types/dailydex";
+import type {
+  GameCategory,
+  GameDefinition,
+  ScoringKind,
+} from "@/types/dailydex";
 import type { ImportedGameMetadata } from "@/lib/import/scrape";
 
 interface CatalogViewProps {
@@ -32,6 +38,7 @@ export function CatalogView({ onToast }: CatalogViewProps) {
     activeGameIds,
     toggleActiveGame,
     addCustomGame,
+    updateCustomGame,
     deleteCustomGame,
     isSupabaseReady,
     isLiveSupabaseSession,
@@ -55,6 +62,52 @@ export function CatalogView({ onToast }: CatalogViewProps) {
   const [scoringKind, setScoringKind] = useState<ScoringKind>("points");
   const [scoreUnit, setScoreUnit] = useState("pts");
   const [lowerIsBetter, setLowerIsBetter] = useState(false);
+
+  // Edit Custom Game modal state
+  const [editingGame, setEditingGame] = useState<GameDefinition | null>(null);
+  const [editName, setEditName] = useState("");
+  const [editUrl, setEditUrl] = useState("");
+  const [editCategory, setEditCategory] = useState<GameCategory>("custom");
+  const [editDescription, setEditDescription] = useState("");
+  const [editIcon, setEditIcon] = useState("🎮");
+  const [editScoringKind, setEditScoringKind] = useState<ScoringKind>("points");
+  const [editScoreUnit, setEditScoreUnit] = useState("pts");
+  const [editLowerIsBetter, setEditLowerIsBetter] = useState(false);
+  const [editHasWinLoss, setEditHasWinLoss] = useState(false);
+
+  const openEditModal = (game: GameDefinition) => {
+    setEditingGame(game);
+    setEditName(game.name);
+    setEditUrl(game.url);
+    setEditCategory(game.category);
+    setEditDescription(game.description);
+    setEditIcon(game.icon);
+    setEditScoringKind(game.scoringKind);
+    setEditScoreUnit(game.scoreUnit);
+    setEditLowerIsBetter(game.lowerIsBetter);
+    setEditHasWinLoss(Boolean(game.hasWinLoss));
+  };
+
+  const handleSaveEdit = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!editingGame || !editName.trim()) return;
+    const updated = updateCustomGame(editingGame.id, {
+      name: editName.trim(),
+      shortName: editName.trim().slice(0, 14),
+      url: sanitizeHttpUrl(editUrl.trim()),
+      category: editCategory,
+      description: editDescription.trim(),
+      icon: editIcon.trim() || "🎮",
+      scoringKind: editScoringKind,
+      scoreUnit: editScoreUnit.trim() || "pts",
+      lowerIsBetter: editLowerIsBetter,
+      hasWinLoss: editHasWinLoss,
+    });
+    if (updated) {
+      onToast(`Updated ${updated.name}`);
+    }
+    setEditingGame(null);
+  };
 
   const activeSet = useMemo(() => new Set(activeGameIds), [activeGameIds]);
 
@@ -432,25 +485,36 @@ export function CatalogView({ onToast }: CatalogViewProps) {
                   </div>
                   <div className="flex items-center gap-1.5">
                     {game.isCustom && (
-                      <button
-                        type="button"
-                        onClick={() => {
-                          if (
-                            !window.confirm(
-                              `Delete custom game "${game.name}" and its logged scores?`
-                            )
-                          ) {
-                            return;
-                          }
-                          deleteCustomGame(game.id);
-                          onToast(`Deleted custom game ${game.name}`);
-                        }}
-                        aria-label={`Delete ${game.name}`}
-                        title={`Delete ${game.name}`}
-                        className="rounded-xl border border-white/10 bg-white/5 p-1.5 text-slate-400 transition hover:border-rose-500/40 hover:bg-rose-500/15 hover:text-rose-300"
-                      >
-                        <Trash2 className="h-3.5 w-3.5" />
-                      </button>
+                      <>
+                        <button
+                          type="button"
+                          onClick={() => openEditModal(game)}
+                          aria-label={`Edit ${game.name}`}
+                          title={`Edit ${game.name}`}
+                          className="rounded-xl border border-white/10 bg-white/5 p-1.5 text-slate-400 transition hover:border-emerald-500/40 hover:bg-emerald-500/15 hover:text-emerald-200"
+                        >
+                          <Pencil className="h-3.5 w-3.5" />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            if (
+                              !window.confirm(
+                                `Delete custom game "${game.name}" and its logged scores?`
+                              )
+                            ) {
+                              return;
+                            }
+                            deleteCustomGame(game.id);
+                            onToast(`Deleted custom game ${game.name}`);
+                          }}
+                          aria-label={`Delete ${game.name}`}
+                          title={`Delete ${game.name}`}
+                          className="rounded-xl border border-white/10 bg-white/5 p-1.5 text-slate-400 transition hover:border-rose-500/40 hover:bg-rose-500/15 hover:text-rose-300"
+                        >
+                          <Trash2 className="h-3.5 w-3.5" />
+                        </button>
+                      </>
                     )}
                     <button
                       type="button"
@@ -674,6 +738,216 @@ export function CatalogView({ onToast }: CatalogViewProps) {
           )}
         </div>
       </div>
+
+      {/* Edit Custom Game Modal */}
+      {editingGame && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4 backdrop-blur-sm"
+          onClick={() => setEditingGame(null)}
+        >
+          <form
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="edit-custom-game-title"
+            onSubmit={handleSaveEdit}
+            onClick={(e) => e.stopPropagation()}
+            onKeyDown={(e) => {
+              if (e.key === "Escape") setEditingGame(null);
+            }}
+            className="w-full max-w-lg overflow-hidden rounded-2xl border border-white/10 bg-[#111622] shadow-2xl"
+          >
+            <div className="flex items-center justify-between border-b border-white/8 px-5 py-4">
+              <div className="flex items-center gap-2.5">
+                <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-white/10 text-xl">
+                  {editIcon || "🎮"}
+                </span>
+                <div>
+                  <h2
+                    id="edit-custom-game-title"
+                    className="text-sm font-semibold text-white"
+                  >
+                    Edit Custom Game
+                  </h2>
+                  <p className="text-[11px] text-slate-400">
+                    Only visible to you (and friends you share scores with).
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setEditingGame(null)}
+                aria-label="Close"
+                className="rounded-lg p-1.5 text-slate-400 transition hover:bg-white/8 hover:text-white"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+
+            <div className="max-h-[75vh] space-y-3.5 overflow-y-auto p-5">
+              <div className="grid gap-3 sm:grid-cols-2">
+                <div>
+                  <label className="mb-1 block text-[11px] text-slate-400">
+                    Game Name
+                  </label>
+                  <input
+                    type="text"
+                    required
+                    value={editName}
+                    onChange={(e) => setEditName(e.target.value)}
+                    className="w-full rounded-xl border border-white/10 bg-[#090b10] px-3 py-2 text-xs text-white focus:border-emerald-500/60 focus:outline-none"
+                  />
+                </div>
+                <div>
+                  <label className="mb-1 block text-[11px] text-slate-400">
+                    Category
+                  </label>
+                  <select
+                    value={editCategory}
+                    onChange={(e) =>
+                      setEditCategory(e.target.value as GameCategory)
+                    }
+                    className="w-full rounded-xl border border-white/10 bg-[#090b10] px-3 py-2 text-xs text-white"
+                  >
+                    {(Object.keys(CATEGORY_META) as GameCategory[]).map((c) => (
+                      <option key={c} value={c}>
+                        {CATEGORY_META[c].label}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              </div>
+
+              <div>
+                <label className="mb-1 block text-[11px] text-slate-400">
+                  Playable URL (optional)
+                </label>
+                <input
+                  type="url"
+                  value={editUrl}
+                  onChange={(e) => setEditUrl(e.target.value)}
+                  placeholder="https://..."
+                  className="w-full rounded-xl border border-white/10 bg-[#090b10] px-3 py-2 text-xs text-white placeholder:text-slate-500 focus:border-emerald-500/60 focus:outline-none"
+                />
+              </div>
+
+              <div>
+                <label className="mb-1 block text-[11px] text-slate-400">
+                  Description
+                </label>
+                <input
+                  type="text"
+                  value={editDescription}
+                  onChange={(e) => setEditDescription(e.target.value)}
+                  placeholder="Short description of the game"
+                  className="w-full rounded-xl border border-white/10 bg-[#090b10] px-3 py-2 text-xs text-white placeholder:text-slate-500 focus:border-emerald-500/60 focus:outline-none"
+                />
+              </div>
+
+              <div className="grid gap-3 sm:grid-cols-2">
+                <div>
+                  <label className="mb-1 block text-[11px] text-slate-400">
+                    Scoring Style
+                  </label>
+                  <select
+                    value={editScoringKind}
+                    onChange={(e) =>
+                      setEditScoringKind(e.target.value as ScoringKind)
+                    }
+                    className="w-full rounded-xl border border-white/10 bg-[#090b10] px-3 py-2 text-xs text-white"
+                  >
+                    <option value="points">Points</option>
+                    <option value="attempts">Attempts / Guesses</option>
+                    <option value="guesses">Guesses</option>
+                    <option value="fraction">Fraction</option>
+                    <option value="hints">Hints</option>
+                    <option value="time">Solve Time</option>
+                    <option value="completion">Simple Check-in</option>
+                  </select>
+                </div>
+                <div>
+                  <label className="mb-1 block text-[11px] text-slate-400">
+                    Unit label
+                  </label>
+                  <input
+                    type="text"
+                    value={editScoreUnit}
+                    onChange={(e) => setEditScoreUnit(e.target.value)}
+                    placeholder="pts / guesses / sec"
+                    className="w-full rounded-xl border border-white/10 bg-[#090b10] px-3 py-2 text-xs text-white"
+                  />
+                </div>
+              </div>
+
+              <div className="grid gap-2.5 sm:grid-cols-2">
+                <label className="flex cursor-pointer items-center gap-2 rounded-xl border border-white/10 bg-[#090b10] px-3 py-2 text-xs text-slate-300">
+                  <input
+                    type="checkbox"
+                    checked={editLowerIsBetter}
+                    onChange={(e) => setEditLowerIsBetter(e.target.checked)}
+                    className="accent-emerald-500"
+                  />
+                  Lower score is better
+                </label>
+                <label className="flex cursor-pointer items-center gap-2 rounded-xl border border-white/10 bg-[#090b10] px-3 py-2 text-xs text-slate-300">
+                  <input
+                    type="checkbox"
+                    checked={editHasWinLoss}
+                    onChange={(e) => setEditHasWinLoss(e.target.checked)}
+                    className="accent-emerald-500"
+                  />
+                  Track Won / Lost outcome
+                </label>
+              </div>
+
+              <div>
+                <div className="mb-1.5 flex items-center justify-between">
+                  <label className="text-[11px] text-slate-400">Icon</label>
+                  <input
+                    type="text"
+                    value={editIcon}
+                    onChange={(e) => setEditIcon(e.target.value.slice(0, 4))}
+                    aria-label="Custom emoji icon"
+                    className="w-16 rounded-lg border border-white/10 bg-[#090b10] px-2 py-0.5 text-center text-xs text-white"
+                  />
+                </div>
+                <div className="flex flex-wrap gap-1.5">
+                  {ICON_CHOICES.map((em) => (
+                    <button
+                      key={em}
+                      type="button"
+                      onClick={() => setEditIcon(em)}
+                      className={`flex h-9 w-9 items-center justify-center rounded-xl text-lg transition ${
+                        editIcon === em
+                          ? "bg-emerald-500/25 ring-1 ring-emerald-400"
+                          : "bg-white/5 hover:bg-white/10"
+                      }`}
+                    >
+                      {em}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            </div>
+
+            <div className="flex items-center justify-end gap-2 border-t border-white/8 bg-[#0d111a] px-5 py-3.5">
+              <button
+                type="button"
+                onClick={() => setEditingGame(null)}
+                className="rounded-xl px-3.5 py-2 text-xs font-medium text-slate-300 transition hover:bg-white/8"
+              >
+                Cancel
+              </button>
+              <button
+                type="submit"
+                className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-500 px-4 py-2 text-xs font-semibold text-slate-950 transition hover:bg-emerald-400"
+              >
+                <Check className="h-4 w-4" />
+                Save Changes
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
     </div>
   );
 }
