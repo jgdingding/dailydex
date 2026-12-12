@@ -56,6 +56,55 @@ Final score: 698`,
     expect(res!.metadata?.rounds).toEqual([90, 98, 63, 87, 41]);
   });
 
+  it("parses Pinpoint SF (bare www.pinpointsf.com without https://) directly into global pinpoint-sf", () => {
+    const customDuplicate: GameDefinition = {
+      id: "custom-pinpointsf-old",
+      name: "pinpointsf",
+      category: "custom",
+      shortName: "pinpointsf",
+      url: "https://www.pinpointsf.com",
+      icon: "🎮",
+      accentColor: "#ec4899",
+      scoringKind: "points",
+      scoreUnit: "pts",
+      lowerIsBetter: false,
+      hasWinLoss: false,
+      supportsPaste: true,
+      description: "Old custom copy",
+      isCustom: true,
+    };
+
+    const res = parseGameShareText(
+      `www.pinpointsf.com December 10
+100🌳100🏘️94🌉96📍20🍴
+Final Score: 820`,
+      new Date(2026, 11, 11),
+      [...BUILT_IN_GAMES, customDuplicate]
+    );
+
+    expect(res).not.toBeNull();
+    expect(res!.gameId).toBe("pinpoint-sf");
+    expect(res!.parserMode).toBe("built-in");
+    expect(res!.date).toBe("2026-12-10");
+    expect(res!.scoreValue).toBe(820);
+    expect(res!.scoreMax).toBe(1000);
+    expect(res!.scoreDisplay).toBe("820 pts");
+    expect(res!.normalizedScore).toBe(82);
+    expect(res!.emojiGrid).toBe("100🌳100🏘️94🌉96📍20🍴");
+    expect(res!.metadata?.rounds).toEqual([100, 100, 94, 96, 20]);
+    expect(res!.metadata?.avgRound).toBe(82);
+
+    // Bare domain without https:// also matches global FactMap (prefers global over custom)
+    const factmap = parseGameShareText(
+      `www.factmap.world December 10\nScore: 4250`,
+      new Date(2026, 11, 11),
+      BUILT_IN_GAMES
+    );
+    expect(factmap).not.toBeNull();
+    expect(factmap!.gameId).toBe("factmap");
+    expect(factmap!.parserMode).toBe("built-in");
+  });
+
   it("parses Perceptle with puzzle number, grade, numeric score, and categories", () => {
     const res = parseGameShareText(
       `Perceptle #144 - B (71)

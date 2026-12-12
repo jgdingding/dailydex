@@ -4,6 +4,7 @@ import { BUILT_IN_GAMES } from "@/lib/games/catalog";
 import { parseGameShareText } from "@/lib/parsers";
 import { classifyIncomingShare } from "@/lib/share/classify";
 import { fetchGameMetadataSafely } from "@/lib/import/fetch-safe";
+import { getServerPgPool } from "@/lib/server/pg";
 import { isValidDateKey } from "@/lib/utils/date";
 import { sanitizeHttpUrl, urlsMatchSameGame } from "@/lib/utils/url";
 import type { GameDefinition } from "@/types/dailydex";
@@ -204,7 +205,61 @@ export async function POST(request: Request) {
   const userCustomGames: GameDefinition[] = Array.isArray(lookup.games)
     ? lookup.games
     : [];
-  const allGames: GameDefinition[] = [...BUILT_IN_GAMES, ...userCustomGames];
+
+  // Also include any dynamic global games added via /admin so shortcuts match them immediately
+  let mergedGlobalGames: GameDefinition[] = BUILT_IN_GAMES;
+  const pool = getServerPgPool();
+  if (pool) {
+    try {
+      const sysRes = await pool.query<{
+        id: string;
+        name: string;
+        short_name: string;
+        variant: string | null;
+        publisher: string | null;
+        category: GameDefinition["category"];
+        url: string;
+        icon: string;
+        accent_color: string;
+        scoring_kind: GameDefinition["scoringKind"];
+        score_unit: string;
+        lower_is_better: boolean;
+        has_win_loss: boolean;
+        supports_paste: boolean;
+        description: string;
+      }>("select * from public.games where is_system = true");
+      if (sysRes.rows.length > 0) {
+        const builtInIds = new Set(BUILT_IN_GAMES.map((g) => g.id));
+        const extra = sysRes.rows
+          .filter((r) => !builtInIds.has(r.id))
+          .map((r) => ({
+            id: r.id,
+            name: r.name,
+            shortName: r.short_name,
+            variant: r.variant ?? undefined,
+            publisher: r.publisher ?? undefined,
+            category: r.category,
+            url: r.url,
+            icon: r.icon,
+            accentColor: r.accent_color,
+            scoringKind: r.scoring_kind,
+            scoreUnit: r.score_unit,
+            lowerIsBetter: r.lower_is_better,
+            hasWinLoss: r.has_win_loss,
+            supportsPaste: r.supports_paste,
+            description: r.description,
+            isCustom: false,
+          }));
+        if (extra.length > 0) {
+          mergedGlobalGames = [...BUILT_IN_GAMES, ...extra];
+        }
+      }
+    } catch {
+      // Non-fatal: fall back to static BUILT_IN_GAMES
+    }
+  }
+
+  const allGames: GameDefinition[] = [...mergedGlobalGames, ...userCustomGames];
   const gamesById: Record<string, GameDefinition> = Object.fromEntries(
     allGames.map((g) => [g.id, g])
   );

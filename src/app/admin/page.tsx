@@ -10,6 +10,7 @@ import {
   Check,
   Database,
   ExternalLink,
+  GitMerge,
   Globe,
   Link2,
   Loader2,
@@ -21,13 +22,18 @@ import {
   Sparkles,
   Trash2,
   Users,
+  X,
 } from "lucide-react";
 import { useDailydex } from "@/lib/store/DailydexProvider";
 import { getSupabaseClient } from "@/lib/supabase/client";
 import { CATEGORY_META } from "@/lib/games/catalog";
-import { sanitizeHttpUrl } from "@/lib/utils/url";
+import { gamesRepresentSameGame, sanitizeHttpUrl } from "@/lib/utils/url";
 import type { GameCategory, ScoringKind } from "@/types/dailydex";
 import type { ImportedGameMetadata } from "@/lib/import/scrape";
+import type {
+  MergeGamePreview,
+  MergeGameResult,
+} from "@/lib/admin/merge-game";
 
 const ICON_CHOICES = [
   "🎮", "🧩", "🧠", "🗺️", "📍", "🚋", "🚇", "✈️", "🌍", "🧭",
@@ -141,6 +147,18 @@ export default function AdminDashboardPage() {
   const [scrapeUrl, setScrapeUrl] = useState("");
   const [scraping, setScraping] = useState(false);
   const [catalogSearch, setCatalogSearch] = useState("");
+
+  // Merge Custom Game -> Global Game modal state
+  const [mergeSource, setMergeSource] = useState<
+    AdminOverviewData["customGames"][number] | null
+  >(null);
+  const [mergeTargetId, setMergeTargetId] = useState("");
+  const [mergePreview, setMergePreview] = useState<MergeGamePreview | null>(
+    null
+  );
+  const [mergePreviewLoading, setMergePreviewLoading] = useState(false);
+  const [mergeError, setMergeError] = useState<string | null>(null);
+  const [merging, setMerging] = useState(false);
 
   const getToken = async (): Promise<string | null> => {
     const supabase = getSupabaseClient();
@@ -338,6 +356,113 @@ export default function AdminDashboardPage() {
     setStatusBanner(`Deleted global game "${name}".`);
     if (editingId === id) resetForm();
     await loadOverview();
+  };
+
+  const fetchMergePreview = useCallback(
+    async (sourceId: string, targetId: string) => {
+      if (!sourceId || !targetId) {
+        setMergePreview(null);
+        return;
+      }
+      setMergePreviewLoading(true);
+      setMergeError(null);
+      try {
+        const token = await getToken();
+        if (!token) return;
+        const res = await fetch("/api/admin/games/merge", {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            Authorization: `Bearer ${token}`,
+          },
+          body: JSON.stringify({
+            sourceGameId: sourceId,
+            targetGameId: targetId,
+            preview: true,
+          }),
+        });
+        const json = (await res.json()) as {
+          ok?: boolean;
+          preview?: MergeGamePreview;
+          error?: string;
+        };
+        if (!res.ok || !json.preview) {
+          setMergePreview(null);
+          setMergeError(json.error ?? "Could not preview merge.");
+          return;
+        }
+        setMergePreview(json.preview);
+      } catch {
+        setMergePreview(null);
+        setMergeError("Network error while previewing merge.");
+      } finally {
+        setMergePreviewLoading(false);
+      }
+    },
+    []
+  );
+
+  const openMergeModal = (
+    customGame: AdminOverviewData["customGames"][number]
+  ) => {
+    const globals = data?.globalGames ?? [];
+    const suggested =
+      globals.find((g) =>
+        gamesRepresentSameGame(
+          { ...customGame, isCustom: true },
+          { ...g, isCustom: false }
+        )
+      ) ?? globals[0];
+    const initialTargetId = suggested?.id ?? "";
+    setMergeSource(customGame);
+    setMergeTargetId(initialTargetId);
+    setMergePreview(null);
+    setMergeError(null);
+    if (initialTargetId) {
+      void fetchMergePreview(customGame.id, initialTargetId);
+    }
+  };
+
+  const handleConfirmMerge = async () => {
+    if (!mergeSource || !mergeTargetId || merging) return;
+    setMerging(true);
+    setMergeError(null);
+    try {
+      const token = await getToken();
+      if (!token) return;
+      const res = await fetch("/api/admin/games/merge", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify({
+          sourceGameId: mergeSource.id,
+          targetGameId: mergeTargetId,
+          preview: false,
+        }),
+      });
+      const json = (await res.json()) as {
+        ok?: boolean;
+        result?: MergeGameResult;
+        error?: string;
+      };
+      if (!res.ok || !json.result) {
+        setMergeError(json.error ?? "Merge failed.");
+        return;
+      }
+      const r = json.result;
+      setStatusBanner(
+        `✅ Merged "${r.sourceGame.name}" into "${r.targetGame.name}" — ${r.movedEntries} score${r.movedEntries === 1 ? "" : "s"} moved, ${r.resolvedCollisions} same-day collision${r.resolvedCollisions === 1 ? "" : "s"} resolved, ${r.migratedTrackers} tracker${r.migratedTrackers === 1 ? "" : "s"} migrated.`
+      );
+      setMergeSource(null);
+      setMergePreview(null);
+      await loadOverview();
+    } catch {
+      setMergeError("Network error while executing merge.");
+    } finally {
+      setMerging(false);
+    }
   };
 
   const filteredGlobalGames = useMemo(() => {
@@ -630,29 +755,40 @@ export default function AdminDashboardPage() {
                                 </div>
                               </div>
                             </div>
-                            <button
-                              type="button"
-                              onClick={() =>
-                                loadIntoEditor({
-                                  name: g.name,
-                                  category:
-                                    g.category === "custom"
-                                      ? "trivia"
-                                      : g.category,
-                                  url: g.url,
-                                  description: g.description,
-                                  icon: g.icon,
-                                  scoringKind: g.scoringKind,
-                                  scoreUnit: g.scoreUnit,
-                                  lowerIsBetter: g.lowerIsBetter,
-                                  hasWinLoss: g.hasWinLoss,
-                                })
-                              }
-                              className="inline-flex shrink-0 items-center gap-1 rounded-lg bg-violet-500/20 px-2.5 py-1.5 text-[11px] font-semibold text-violet-200 transition hover:bg-violet-500/30"
-                            >
-                              Promote
-                              <ArrowUpRight className="h-3 w-3" />
-                            </button>
+                            <div className="flex shrink-0 items-center gap-1.5">
+                              <button
+                                type="button"
+                                onClick={() => openMergeModal(g)}
+                                title="Merge this custom game & all its scores into an existing global game"
+                                className="inline-flex items-center gap-1 rounded-lg bg-emerald-500/15 px-2.5 py-1.5 text-[11px] font-semibold text-emerald-300 transition hover:bg-emerald-500/25"
+                              >
+                                <GitMerge className="h-3 w-3" />
+                                Merge
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  loadIntoEditor({
+                                    name: g.name,
+                                    category:
+                                      g.category === "custom"
+                                        ? "trivia"
+                                        : g.category,
+                                    url: g.url,
+                                    description: g.description,
+                                    icon: g.icon,
+                                    scoringKind: g.scoringKind,
+                                    scoreUnit: g.scoreUnit,
+                                    lowerIsBetter: g.lowerIsBetter,
+                                    hasWinLoss: g.hasWinLoss,
+                                  })
+                                }
+                                className="inline-flex items-center gap-1 rounded-lg bg-violet-500/20 px-2.5 py-1.5 text-[11px] font-semibold text-violet-200 transition hover:bg-violet-500/30"
+                              >
+                                Promote
+                                <ArrowUpRight className="h-3 w-3" />
+                              </button>
+                            </div>
                           </div>
                         );
                       })}
@@ -1026,6 +1162,184 @@ export default function AdminDashboardPage() {
           </div>
         )}
       </main>
+
+      {/* Merge Custom Game -> Global Game Modal */}
+      {mergeSource && data && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4 backdrop-blur-sm"
+          onClick={() => !merging && setMergeSource(null)}
+        >
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="merge-game-title"
+            onClick={(e) => e.stopPropagation()}
+            className="w-full max-w-lg overflow-hidden rounded-2xl border border-white/10 bg-[#111622] shadow-2xl"
+          >
+            <div className="flex items-center justify-between border-b border-white/8 px-5 py-4">
+              <div className="flex items-center gap-2.5">
+                <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-emerald-500/15 text-emerald-300">
+                  <GitMerge className="h-4.5 w-4.5" />
+                </span>
+                <div>
+                  <h2
+                    id="merge-game-title"
+                    className="text-sm font-semibold text-white"
+                  >
+                    Merge Custom Game into Global Catalog
+                  </h2>
+                  <p className="text-[11px] text-slate-400">
+                    Atomically migrates all scores, rotation tracking, and skips
+                    without losing user data.
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                disabled={merging}
+                onClick={() => setMergeSource(null)}
+                aria-label="Close"
+                className="rounded-lg p-1.5 text-slate-400 transition hover:bg-white/8 hover:text-white disabled:opacity-50"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+
+            <div className="space-y-4 p-5">
+              {/* Source custom game */}
+              <div className="rounded-xl border border-white/8 bg-[#090b10] p-3">
+                <div className="text-[10px] font-semibold uppercase tracking-wider text-slate-500">
+                  Source Custom Game (will be removed after migrating data)
+                </div>
+                <div className="mt-1.5 flex items-center gap-2">
+                  <span className="text-lg">{mergeSource.icon}</span>
+                  <div>
+                    <div className="text-xs font-semibold text-white">
+                      {mergeSource.name}
+                    </div>
+                    <div className="font-mono text-[10px] text-slate-400">
+                      {mergeSource.id} • by @
+                      {mergeSource.creatorUsername ?? "unknown"}
+                    </div>
+                  </div>
+                </div>
+              </div>
+
+              {/* Target global game selector */}
+              <div>
+                <label
+                  htmlFor="merge-target-select"
+                  className="mb-1 block text-[11px] font-medium text-slate-300"
+                >
+                  Target Global Catalog Game
+                </label>
+                <select
+                  id="merge-target-select"
+                  value={mergeTargetId}
+                  onChange={(e) => {
+                    const nextId = e.target.value;
+                    setMergeTargetId(nextId);
+                    void fetchMergePreview(mergeSource.id, nextId);
+                  }}
+                  className="w-full rounded-xl border border-white/12 bg-[#090b10] px-3 py-2.5 text-xs text-white focus:border-emerald-500/60 focus:outline-none"
+                >
+                  {data.globalGames.map((g) => (
+                    <option key={g.id} value={g.id}>
+                      {g.icon} {g.name} ({g.id})
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              {/* Live Dry-Run Impact Summary */}
+              {mergePreviewLoading ? (
+                <div className="flex items-center gap-2 rounded-xl border border-white/8 bg-[#090b10] px-3.5 py-3 text-xs text-slate-400">
+                  <Loader2 className="h-3.5 w-3.5 animate-spin text-emerald-400" />
+                  Calculating migration impact…
+                </div>
+              ) : mergePreview ? (
+                <div className="space-y-2 rounded-xl border border-emerald-500/25 bg-emerald-500/[0.06] p-3.5 text-xs">
+                  <div className="font-semibold text-emerald-200">
+                    Dry-Run Migration Preview
+                  </div>
+                  <ul className="space-y-1 text-[11px] text-slate-300">
+                    <li>
+                      •{" "}
+                      <strong className="font-mono text-white">
+                        {mergePreview.movableEntries}
+                      </strong>{" "}
+                      logged{" "}
+                      {mergePreview.movableEntries === 1 ? "score" : "scores"}{" "}
+                      will move cleanly to{" "}
+                      <strong className="text-white">
+                        {mergePreview.targetGame.name}
+                      </strong>
+                      .
+                    </li>
+                    <li>
+                      •{" "}
+                      <strong className="font-mono text-white">
+                        {mergePreview.collidingEntries}
+                      </strong>{" "}
+                      same-day{" "}
+                      {mergePreview.collidingEntries === 1
+                        ? "collision"
+                        : "collisions"}{" "}
+                      (existing global score preserved &amp; missing details
+                      backfilled).
+                    </li>
+                    <li>
+                      •{" "}
+                      <strong className="font-mono text-white">
+                        {mergePreview.trackedUsers}
+                      </strong>{" "}
+                      rotation{" "}
+                      {mergePreview.trackedUsers === 1 ? "tracker" : "trackers"}{" "}
+                      and{" "}
+                      <strong className="font-mono text-white">
+                        {mergePreview.skippedDays}
+                      </strong>{" "}
+                      skipped{" "}
+                      {mergePreview.skippedDays === 1 ? "day" : "days"} will
+                      transfer.
+                    </li>
+                  </ul>
+                </div>
+              ) : null}
+
+              {mergeError && (
+                <p className="rounded-xl border border-rose-500/35 bg-rose-500/15 px-3 py-2 text-xs text-rose-200">
+                  {mergeError}
+                </p>
+              )}
+            </div>
+
+            <div className="flex items-center justify-end gap-2 border-t border-white/8 bg-[#0d111a] px-5 py-3.5">
+              <button
+                type="button"
+                disabled={merging}
+                onClick={() => setMergeSource(null)}
+                className="rounded-xl px-3.5 py-2 text-xs font-medium text-slate-300 transition hover:bg-white/8 disabled:opacity-50"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={merging || mergePreviewLoading || !mergeTargetId}
+                onClick={() => void handleConfirmMerge()}
+                className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-500 px-4 py-2 text-xs font-bold text-slate-950 transition hover:bg-emerald-400 disabled:opacity-50"
+              >
+                {merging ? (
+                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                ) : (
+                  <GitMerge className="h-3.5 w-3.5" />
+                )}
+                {merging ? "Merging…" : "Confirm Merge"}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

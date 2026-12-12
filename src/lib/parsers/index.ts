@@ -10,6 +10,10 @@ import {
   isValidDateKey,
   toLocalDateKey,
 } from "@/lib/utils/date";
+import {
+  MULTI_GAME_HOSTS,
+  normalizeGameNameKey,
+} from "@/lib/utils/url";
 
 /**
  * Verified puzzle-number -> date anchors for fixed daily-cadence numbered games.
@@ -221,6 +225,54 @@ const PARSERS: GameParser[] = [
             ? clamp((scoreValue / 1000) * 100, 10, 100)
             : avgRound,
         emojiGrid: roundsLine || undefined,
+        rawText: text.trim(),
+        metadata: {
+          ...(roundScores.length ? { rounds: roundScores } : {}),
+          ...(avgRound !== null ? { avgRound } : {}),
+        },
+      };
+    },
+  },
+
+  // 3b. Pinpoint SF (5 rounds up to 1,000 pts, similar format to MapTap)
+  {
+    gameId: "pinpoint-sf",
+    match: (text) =>
+      /pinpointsf\.com/i.test(text) || /\bpinpoint\s*sf\b/i.test(text),
+    parse: (text, refDate) => {
+      const lines = extractLines(text);
+      const finalMatch = text.match(/final\s+score:\s*([\d,]+)/i);
+      const scoreValue = finalMatch
+        ? Number(finalMatch[1].replace(/,/g, ""))
+        : null;
+      const roundLine =
+        lines.find(
+          (l) =>
+            !/pinpoint|final\s+score|https?:\/\//i.test(l) &&
+            /\d+/.test(l)
+        ) ?? "";
+      const roundScores = Array.from(roundLine.matchAll(/(\d{1,3})/g)).map(
+        (m) => Number(m[1])
+      );
+      const avgRound =
+        roundScores.length > 0
+          ? Math.round(
+              roundScores.reduce((a, b) => a + b, 0) / roundScores.length
+            )
+          : null;
+
+      return {
+        gameId: "pinpoint-sf",
+        parserMode: "built-in",
+        confidence: 0.99,
+        date: extractDateFromText(text, refDate),
+        outcome: "none",
+        scoreValue,
+        scoreMax: 1000,
+        scoreDisplay: scoreValue !== null ? `${scoreValue} pts` : "Logged",
+        normalizedScore:
+          scoreValue !== null ? clamp((scoreValue / 1000) * 100) : null,
+        emojiGrid: roundLine || undefined,
         rawText: text.trim(),
         metadata: {
           ...(roundScores.length ? { rounds: roundScores } : {}),
@@ -988,13 +1040,15 @@ const PARSERS: GameParser[] = [
 // UNIVERSAL SMART PARSER (Handles ANY unseen game share like Seedle, Framed...)
 // ============================================================================
 
-const MULTI_GAME_HOSTS = new Set([
-  "nytimes.com",
-  "linkedin.com",
-  "routle.city",
-  "less.gg",
-  "listdle.com",
-]);
+function extractUrlFromShareText(rawText: string): string | null {
+  const full = rawText.match(/https?:\/\/[^\s]+/i);
+  if (full) return full[0];
+  const bare = rawText.match(
+    /\b(?:www\.)?[a-z0-9-]+(?:\.[a-z0-9-]+)*\.(?:com|io|gg|world|app|net|org|co|wtf|earth|city|me|game)(?:\/[^\s]*)?/i
+  );
+  if (bare) return `https://${bare[0]}`;
+  return null;
+}
 
 function normalizeHostAndPath(
   urlStr: string
@@ -1061,13 +1115,19 @@ function matchExistingGame(
 ): GameDefinition | null {
   if (knownGames.length === 0) return null;
 
-  const urlMatch = rawText.match(/https?:\/\/[^\s]+/i);
-  const pastedInfo = urlMatch ? normalizeHostAndPath(urlMatch[0]) : null;
+  // Prefer built-in / global catalog games over custom duplicates
+  const orderedGames = [
+    ...knownGames.filter((g) => !g.isCustom),
+    ...knownGames.filter((g) => g.isCustom),
+  ];
+
+  const extractedUrl = extractUrlFromShareText(rawText);
+  const pastedInfo = extractedUrl ? normalizeHostAndPath(extractedUrl) : null;
   const lowerText = rawText.toLowerCase();
 
   // Pass 1: exact URL path match (handles multi-game publishers like nytimes.com, linkedin.com, routle.city)
   if (pastedInfo) {
-    for (const game of knownGames) {
+    for (const game of orderedGames) {
       if (!game.url) continue;
       const gameInfo = normalizeHostAndPath(game.url);
       if (!gameInfo || gameInfo.host !== pastedInfo.host) continue;
@@ -1087,11 +1147,28 @@ function matchExistingGame(
   }
 
   // Pass 2: explicit game name word-boundary match
-  for (const game of knownGames) {
+  for (const game of orderedGames) {
     const escaped = game.name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
     if (
       escaped.length >= 3 &&
       new RegExp(`\\b${escaped}\\b`, "i").test(lowerText)
+    ) {
+      return game;
+    }
+  }
+
+  // Pass 3: normalized alphanumeric match on first line / domain (e.g. "pinpointsf" -> "Pinpoint SF")
+  const firstLine = extractLines(rawText)[0] ?? "";
+  const firstLineKey = normalizeGameNameKey(firstLine);
+  const hostCoreKey = pastedInfo
+    ? normalizeGameNameKey(pastedInfo.host)
+    : "";
+  for (const game of orderedGames) {
+    const gameKey = normalizeGameNameKey(game.name);
+    if (gameKey.length < 5) continue;
+    if (
+      (hostCoreKey && hostCoreKey === gameKey) ||
+      (firstLineKey && firstLineKey.includes(gameKey))
     ) {
       return game;
     }
@@ -1120,8 +1197,8 @@ function pickAccentForName(name: string): string {
 
 function extractUniversalDetails(rawText: string, refDate: Date) {
   const lines = extractLines(rawText);
-  const urlMatch = rawText.match(/https?:\/\/[^\s]+/i);
-  const hostInfo = urlMatch ? normalizeHost(urlMatch[0]) : null;
+  const extractedUrl = extractUrlFromShareText(rawText);
+  const hostInfo = extractedUrl ? normalizeHost(extractedUrl) : null;
   const firstLine = lines[0] ?? "";
   const leadingEmoji = extractLeadingEmoji(firstLine) ?? "🎮";
   const detectedName = cleanGameNameFromLine(firstLine, hostInfo?.host);
