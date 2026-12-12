@@ -107,14 +107,32 @@ function extractLines(text: string): string[] {
     .filter(Boolean);
 }
 
-function parseDurationToSeconds(raw: string): number | null {
-  const mmss = raw.match(/\b(\d{1,3}):(\d{2})\b/);
+export function parseDurationToSeconds(raw: string): number | null {
+  const hhmmss = raw.match(/\b(\d{1,2}):([0-5]\d):([0-5]\d)\b/);
+  if (hhmmss) {
+    return (
+      Number(hhmmss[1]) * 3600 + Number(hhmmss[2]) * 60 + Number(hhmmss[3])
+    );
+  }
+  const mmss = raw.match(/\b(\d{1,3}):([0-5]\d)\b/);
   if (mmss) {
     return Number(mmss[1]) * 60 + Number(mmss[2]);
   }
-  const minSec = raw.match(/(?:(\d+)\s*m\s*)?(\d+)\s*(?:secs?|s)\b/i);
-  if (minSec) {
-    return Number(minSec[1] || 0) * 60 + Number(minSec[2]);
+  const hms = raw.match(
+    /(?:(\d+)\s*h(?:ours?|rs?)?\s*)?(?:(\d+)\s*m(?:in(?:ute)?s?)?\s*)?(\d+)\s*(?:seconds?|secs?|s)\b/i
+  );
+  if (hms) {
+    return (
+      Number(hms[1] || 0) * 3600 +
+      Number(hms[2] || 0) * 60 +
+      Number(hms[3])
+    );
+  }
+  const hm = raw.match(
+    /\b(\d+)\s*h(?:ours?|rs?)?\s*(\d+)\s*m(?:in(?:ute)?s?)?\b/i
+  );
+  if (hm) {
+    return Number(hm[1]) * 3600 + Number(hm[2]) * 60;
   }
   return null;
 }
@@ -122,13 +140,36 @@ function parseDurationToSeconds(raw: string): number | null {
 function stripDatesForScoreParsing(text: string): string {
   return text
     .replace(/\b20\d{2}-\d{2}-\d{2}\b/g, " ")
+    .replace(/\b20\d{2}\/\d{1,2}\/\d{1,2}\b/g, " ")
     .replace(/\b\d{1,2}\/\d{1,2}\/20\d{2}\b/g, " ");
 }
 
 export function formatSeconds(seconds: number): string {
-  const mins = Math.floor(seconds / 60);
-  const secs = seconds % 60;
+  const safe = Math.max(0, Math.round(seconds));
+  const hrs = Math.floor(safe / 3600);
+  const mins = Math.floor((safe % 3600) / 60);
+  const secs = safe % 60;
+  if (hrs > 0) {
+    return `${hrs}:${String(mins).padStart(2, "0")}:${String(secs).padStart(2, "0")}`;
+  }
   return `${mins}:${String(secs).padStart(2, "0")}`;
+}
+
+export function normalizeTimeScore(gameId: string, seconds: number): number {
+  const s = Math.max(0, seconds);
+  switch (gameId) {
+    case "nyt-mini":
+      // 5x5 Mini: <= 25s -> 100, 0:58 -> 85, 1:30 -> 71, 2:00 -> 57, floor 20
+      return clamp(111 - s * 0.45, 20, 100);
+    case "nyt-midi":
+      // Mid-sized Midi: <= 1:00 -> 100, 2:31 -> 82, 4:00 -> 64, 6:00 -> 40, floor 20
+      return clamp(112 - s * 0.2, 20, 100);
+    case "nyt-crossword":
+      // Full NYT Crossword: <= 5:00 -> 100, 15:00 -> 82, 30:00 -> 55, 45:00 -> 28, floor 20
+      return clamp(109 - s * 0.03, 20, 100);
+    default:
+      return clamp(105 - s * 0.45, 25, 100);
+  }
 }
 
 function parseRoutleGrid(
@@ -846,6 +887,84 @@ const PARSERS: GameParser[] = [
     },
   },
 
+  // 13b. NYT Mini Crossword (time-based; lower seconds = better)
+  {
+    gameId: "nyt-mini",
+    match: (text) =>
+      /nytimes\.com\/crosswords\/game\/mini\b/i.test(text) ||
+      /new\s+york\s+times\s+mini\b/i.test(text) ||
+      /\bnyt\s+mini\b/i.test(text) ||
+      /\bmini\s+crossword\b/i.test(text),
+    parse: (text, refDate) => {
+      const secs = parseDurationToSeconds(stripDatesForScoreParsing(text));
+      return {
+        gameId: "nyt-mini",
+        parserMode: "built-in",
+        confidence: 0.99,
+        date: extractDateFromText(text, refDate),
+        outcome: "none",
+        scoreValue: secs,
+        scoreDisplay: secs !== null ? formatSeconds(secs) : "Solved",
+        normalizedScore:
+          secs !== null ? normalizeTimeScore("nyt-mini", secs) : null,
+        rawText: text.trim(),
+        metadata: secs !== null ? { seconds: secs } : undefined,
+      };
+    },
+  },
+
+  // 13c. NYT Midi Crossword (time-based; lower seconds = better)
+  {
+    gameId: "nyt-midi",
+    match: (text) =>
+      /nytimes\.com\/crosswords\/game\/midi\b/i.test(text) ||
+      /new\s+york\s+times\s+midi\b/i.test(text) ||
+      /\bnyt\s+midi\b/i.test(text) ||
+      /\bmidi\s+crossword\b/i.test(text),
+    parse: (text, refDate) => {
+      const secs = parseDurationToSeconds(stripDatesForScoreParsing(text));
+      return {
+        gameId: "nyt-midi",
+        parserMode: "built-in",
+        confidence: 0.99,
+        date: extractDateFromText(text, refDate),
+        outcome: "none",
+        scoreValue: secs,
+        scoreDisplay: secs !== null ? formatSeconds(secs) : "Solved",
+        normalizedScore:
+          secs !== null ? normalizeTimeScore("nyt-midi", secs) : null,
+        rawText: text.trim(),
+        metadata: secs !== null ? { seconds: secs } : undefined,
+      };
+    },
+  },
+
+  // 13d. NYT Daily Crossword (time-based; supports M:SS and H:MM:SS; lower seconds = better)
+  {
+    gameId: "nyt-crossword",
+    match: (text) =>
+      /nytimes\.com\/crosswords\/game\/daily\b/i.test(text) ||
+      (!/\b(?:mini|midi)\b/i.test(text) &&
+        (/new\s+york\s+times\s+(?:daily\s+)?crossword\b/i.test(text) ||
+          /\bnyt\s+(?:daily\s+)?crossword\b/i.test(text))),
+    parse: (text, refDate) => {
+      const secs = parseDurationToSeconds(stripDatesForScoreParsing(text));
+      return {
+        gameId: "nyt-crossword",
+        parserMode: "built-in",
+        confidence: 0.99,
+        date: extractDateFromText(text, refDate),
+        outcome: "none",
+        scoreValue: secs,
+        scoreDisplay: secs !== null ? formatSeconds(secs) : "Solved",
+        normalizedScore:
+          secs !== null ? normalizeTimeScore("nyt-crossword", secs) : null,
+        rawText: text.trim(),
+        metadata: secs !== null ? { seconds: secs } : undefined,
+      };
+    },
+  },
+
   // 14. Travle
   {
     gameId: "travle",
@@ -1311,7 +1430,7 @@ function extractUniversalDetails(rawText: string, refDate: Date) {
   const guessesMatch = scoreSearchText.match(/\bguesses?[:\s]+(\d+)\b/i);
   const hintsMatch = scoreSearchText.match(/\bhints?[:\s]+(\d+)\b/i);
   const timeMatch = scoreSearchText.match(
-    /(?:time|⏱️?)[:\s]*(\d+:\d{2}|\d+m\s*\d+s\b)/i
+    /(?:time|⏱️?|\bin)[:\s]+(\d{1,2}:[0-5]\d:[0-5]\d|\d{1,3}:[0-5]\d|\d+m\s*\d+s\b)/i
   );
 
   if (gradeFracMatch) {

@@ -4,7 +4,7 @@ import React, { useEffect, useState } from "react";
 import { Check, X } from "lucide-react";
 import type { DailyEntry, EntryOutcome, GameDefinition } from "@/types/dailydex";
 import { useDailydex } from "@/lib/store/DailydexProvider";
-import { formatSeconds } from "@/lib/parsers";
+import { formatSeconds, normalizeTimeScore } from "@/lib/parsers";
 import { addDays, isValidDateKey } from "@/lib/utils/date";
 
 interface QuickLogModalProps {
@@ -129,7 +129,7 @@ export function QuickLogModal({
       normalizedScore =
         outcome === "lost"
           ? 10
-          : clampScore(Math.max(25, 105 - totalSeconds * 0.45));
+          : normalizeTimeScore(game.id, totalSeconds);
     } else if (numericValue.trim() !== "") {
       const parsed = Number(numericValue);
       if (!Number.isNaN(parsed)) {

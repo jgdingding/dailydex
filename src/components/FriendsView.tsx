@@ -19,6 +19,7 @@ import {
   X,
 } from "lucide-react";
 import { useDailydex } from "@/lib/store/DailydexProvider";
+import { rankHeadToHeadEntries } from "@/lib/analytics/stats";
 import { formatShortDate } from "@/lib/utils/date";
 import {
   gamesRepresentSameGame,
@@ -176,37 +177,7 @@ export function FriendsView({ selectedDate, onToast }: FriendsViewProps) {
         const game: GameDefinition | undefined =
           builtInDef ?? ownDef ?? fallbackDef;
 
-        const sorted = [...list].sort((a, b) => {
-          if (a.outcome === "lost" && b.outcome !== "lost") return 1;
-          if (b.outcome === "lost" && a.outcome !== "lost") return -1;
-          const aHasScore = a.scoreValue !== null;
-          const bHasScore = b.scoreValue !== null;
-          if (aHasScore && bHasScore) {
-            const diff = game?.lowerIsBetter
-              ? (a.scoreValue as number) - (b.scoreValue as number)
-              : (b.scoreValue as number) - (a.scoreValue as number);
-            if (diff !== 0) return diff;
-          } else if (aHasScore !== bHasScore) {
-            return aHasScore ? -1 : 1;
-          }
-          return (b.normalizedScore ?? 0) - (a.normalizedScore ?? 0);
-        });
-
-        // Award crown to ALL players tied for the best score (same metric parity)
-        const winnerEntryIds = new Set<string>();
-        if (sorted.length > 1 && sorted[0].outcome !== "lost") {
-          const top = sorted[0];
-          const topHasScore = top.scoreValue !== null;
-          for (const entry of sorted) {
-            if (entry.outcome === "lost") continue;
-            const entryHasScore = entry.scoreValue !== null;
-            if (topHasScore !== entryHasScore) continue;
-            const tied = topHasScore
-              ? entry.scoreValue === top.scoreValue
-              : (entry.normalizedScore ?? 0) === (top.normalizedScore ?? 0);
-            if (tied) winnerEntryIds.add(entry.id);
-          }
-        }
+        const { sorted, winnerEntryIds } = rankHeadToHeadEntries(list, game);
 
         const iPlayed = sorted.some((e) => e.userId === currentUser.id);
 
@@ -587,6 +558,9 @@ export function FriendsView({ selectedDate, onToast }: FriendsViewProps) {
                               {gEntries.length}{" "}
                               {gEntries.length === 1 ? "player" : "players"}{" "}
                               {isToday ? "today" : `on ${dateLabel}`}
+                              {game?.scoringKind === "time"
+                                ? " • fastest wins"
+                                : ""}
                             </p>
                           </div>
                         </div>

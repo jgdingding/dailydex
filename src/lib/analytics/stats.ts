@@ -119,6 +119,54 @@ export function computeGameStats(
   };
 }
 
+export interface RankedHeadToHead {
+  sorted: DailyEntry[];
+  winnerEntryIds: Set<string>;
+}
+
+/**
+ * Ranks head-to-head entries for a single game on a given day and identifies
+ * all winners (including ties). Respects `game.lowerIsBetter` (e.g., solve
+ * time in seconds for NYT Mini/Midi/Crossword, guesses for Wordle/Routle).
+ */
+export function rankHeadToHeadEntries(
+  entries: DailyEntry[],
+  game?: Pick<GameDefinition, "lowerIsBetter">
+): RankedHeadToHead {
+  const sorted = [...entries].sort((a, b) => {
+    if (a.outcome === "lost" && b.outcome !== "lost") return 1;
+    if (b.outcome === "lost" && a.outcome !== "lost") return -1;
+    const aHasScore = a.scoreValue !== null;
+    const bHasScore = b.scoreValue !== null;
+    if (aHasScore && bHasScore) {
+      const diff = game?.lowerIsBetter
+        ? (a.scoreValue as number) - (b.scoreValue as number)
+        : (b.scoreValue as number) - (a.scoreValue as number);
+      if (diff !== 0) return diff;
+    } else if (aHasScore !== bHasScore) {
+      return aHasScore ? -1 : 1;
+    }
+    return (b.normalizedScore ?? 0) - (a.normalizedScore ?? 0);
+  });
+
+  const winnerEntryIds = new Set<string>();
+  if (sorted.length > 1 && sorted[0].outcome !== "lost") {
+    const top = sorted[0];
+    const topHasScore = top.scoreValue !== null;
+    for (const entry of sorted) {
+      if (entry.outcome === "lost") continue;
+      const entryHasScore = entry.scoreValue !== null;
+      if (topHasScore !== entryHasScore) continue;
+      const tied = topHasScore
+        ? entry.scoreValue === top.scoreValue
+        : (entry.normalizedScore ?? 0) === (top.normalizedScore ?? 0);
+      if (tied) winnerEntryIds.add(entry.id);
+    }
+  }
+
+  return { sorted, winnerEntryIds };
+}
+
 export function computeActivityHeatmap(
   entries: DailyEntry[],
   endDateKey: string,

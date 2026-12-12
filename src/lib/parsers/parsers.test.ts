@@ -1,7 +1,12 @@
 import { describe, expect, it } from "vitest";
-import { extractFallbackGuess, parseGameShareText } from "@/lib/parsers";
+import {
+  extractFallbackGuess,
+  formatSeconds,
+  parseDurationToSeconds,
+  parseGameShareText,
+} from "@/lib/parsers";
 import { buildDailyDigest } from "@/lib/digest/format";
-import { computeGameStats } from "@/lib/analytics/stats";
+import { computeGameStats, rankHeadToHeadEntries } from "@/lib/analytics/stats";
 import { extractDateFromText, isValidDateKey } from "@/lib/utils/date";
 import { gamesRepresentSameGame } from "@/lib/utils/url";
 import { BUILT_IN_GAMES } from "@/lib/games/catalog";
@@ -309,6 +314,68 @@ https://redactle.net/`,
     expect(wordle?.gameId).toBe("nyt-wordle");
     expect(wordle?.scoreDisplay).toBe("3/6");
     expect(wordle?.scoreValue).toBe(3);
+  });
+
+  it("parses NYT Mini, Midi, and full Crossword solve times accurately (M:SS and H:MM:SS)", () => {
+    const dec12 = new Date(2026, 11, 12);
+
+    const mini = parseGameShareText(
+      `I solved the 12/12/2026 New York Times Mini Crossword in 0:58!\nhttps://www.nytimes.com/crosswords/game/mini`,
+      dec12,
+      BUILT_IN_GAMES
+    );
+    expect(mini).not.toBeNull();
+    expect(mini!.gameId).toBe("nyt-mini");
+    expect(mini!.parserMode).toBe("built-in");
+    expect(mini!.date).toBe("2026-12-12");
+    expect(mini!.outcome).toBe("none");
+    expect(mini!.scoreValue).toBe(58);
+    expect(mini!.scoreDisplay).toBe("0:58");
+    expect(mini!.normalizedScore).toBeGreaterThanOrEqual(80);
+
+    const midi = parseGameShareText(
+      `I solved the 12/12/2026 New York Times Midi Crossword in 2:31!\nhttps://www.nytimes.com/crosswords/game/midi`,
+      dec12,
+      BUILT_IN_GAMES
+    );
+    expect(midi).not.toBeNull();
+    expect(midi!.gameId).toBe("nyt-midi");
+    expect(midi!.parserMode).toBe("built-in");
+    expect(midi!.date).toBe("2026-12-12");
+    expect(midi!.outcome).toBe("none");
+    expect(midi!.scoreValue).toBe(151);
+    expect(midi!.scoreDisplay).toBe("2:31");
+    expect(midi!.normalizedScore).toBeGreaterThanOrEqual(75);
+
+    const dailyShort = parseGameShareText(
+      `I solved the 12/12/2026 New York Times Crossword in 12:34!\nhttps://www.nytimes.com/crosswords/game/daily`,
+      dec12,
+      BUILT_IN_GAMES
+    );
+    expect(dailyShort).not.toBeNull();
+    expect(dailyShort!.gameId).toBe("nyt-crossword");
+    expect(dailyShort!.date).toBe("2026-12-12");
+    expect(dailyShort!.scoreValue).toBe(754);
+    expect(dailyShort!.scoreDisplay).toBe("12:34");
+
+    const dailyHour = parseGameShareText(
+      `I solved the New York Times Daily Crossword in 1:05:12!\nhttps://www.nytimes.com/crosswords/game/daily/2026/12/10`,
+      dec12,
+      BUILT_IN_GAMES
+    );
+    expect(dailyHour).not.toBeNull();
+    expect(dailyHour!.gameId).toBe("nyt-crossword");
+    expect(dailyHour!.date).toBe("2026-12-10");
+    expect(dailyHour!.scoreValue).toBe(3912);
+    expect(dailyHour!.scoreDisplay).toBe("1:05:12");
+
+    // Duration helper edge cases
+    expect(parseDurationToSeconds("in 0:58!")).toBe(58);
+    expect(parseDurationToSeconds("in 1:05:12!")).toBe(3912);
+    expect(parseDurationToSeconds("4 steps")).toBeNull();
+    expect(formatSeconds(58)).toBe("0:58");
+    expect(formatSeconds(151)).toBe("2:31");
+    expect(formatSeconds(3912)).toBe("1:05:12");
   });
 
   it("infers past dates automatically from puzzle numbers (built-in anchors + user history)", () => {
@@ -634,5 +701,72 @@ describe("Canonical Custom Game Merging (Friends Head-to-Head)", () => {
     expect(gamesRepresentSameGame(mine, friendNoUrl)).toBe(true);
     expect(gamesRepresentSameGame(mine, globalPinpointSf)).toBe(true);
     expect(gamesRepresentSameGame(mine, linkedinPinpoint)).toBe(false);
+  });
+
+  it("ranks NYT Mini, Midi, and Crossword head-to-head by fastest solve time (lowest seconds wins)", () => {
+    const mini = BUILT_IN_GAMES.find((g) => g.id === "nyt-mini")!;
+    const midi = BUILT_IN_GAMES.find((g) => g.id === "nyt-midi")!;
+    const crossword = BUILT_IN_GAMES.find((g) => g.id === "nyt-crossword")!;
+
+    const mkEntry = (
+      id: string,
+      userId: string,
+      gameId: string,
+      scoreValue: number | null,
+      scoreDisplay: string
+    ): DailyEntry => ({
+      id,
+      userId,
+      gameId,
+      date: "2026-12-12",
+      outcome: "none",
+      scoreValue,
+      scoreDisplay,
+      normalizedScore: scoreValue !== null ? 80 : null,
+      source: "paste",
+      createdAt: "2026-12-12T10:00:00Z",
+      updatedAt: "2026-12-12T10:00:00Z",
+    });
+
+    // Mini: 0:58 beats 1:24 and untimed Logged entry
+    const miniRank = rankHeadToHeadEntries(
+      [
+        mkEntry("m-slow", "u2", "nyt-mini", 84, "1:24"),
+        mkEntry("m-null", "u3", "nyt-mini", null, "Logged"),
+        mkEntry("m-fast", "u1", "nyt-mini", 58, "0:58"),
+      ],
+      mini
+    );
+    expect(miniRank.sorted.map((e) => e.id)).toEqual([
+      "m-fast",
+      "m-slow",
+      "m-null",
+    ]);
+    expect(Array.from(miniRank.winnerEntryIds)).toEqual(["m-fast"]);
+
+    // Midi: tie at 2:31 awards crown to both players
+    const midiRank = rankHeadToHeadEntries(
+      [
+        mkEntry("d-slow", "u3", "nyt-midi", 190, "3:10"),
+        mkEntry("d-tie1", "u1", "nyt-midi", 151, "2:31"),
+        mkEntry("d-tie2", "u2", "nyt-midi", 151, "2:31"),
+      ],
+      midi
+    );
+    expect(Array.from(midiRank.winnerEntryIds).sort()).toEqual([
+      "d-tie1",
+      "d-tie2",
+    ]);
+
+    // Full Crossword: 12:34 (754s) beats 1:05:12 (3912s)
+    const xwRank = rankHeadToHeadEntries(
+      [
+        mkEntry("x-hour", "u2", "nyt-crossword", 3912, "1:05:12"),
+        mkEntry("x-fast", "u1", "nyt-crossword", 754, "12:34"),
+      ],
+      crossword
+    );
+    expect(xwRank.sorted[0].id).toBe("x-fast");
+    expect(Array.from(xwRank.winnerEntryIds)).toEqual(["x-fast"]);
   });
 });

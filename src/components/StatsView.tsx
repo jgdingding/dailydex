@@ -9,6 +9,7 @@ import {
   computeOverallStreak,
 } from "@/lib/analytics/stats";
 import { formatShortDate } from "@/lib/utils/date";
+import { formatSeconds } from "@/lib/parsers";
 import type { DailyEntry } from "@/types/dailydex";
 
 function Sparkline({
@@ -288,18 +289,30 @@ export function StatsView() {
               <div className="mt-3 grid grid-cols-3 gap-2 text-center">
                 <div className="rounded-xl bg-[#090b10] px-2 py-2">
                   <div className="font-mono text-xs font-bold text-white">
-                    {stats.averageScore !== null ? stats.averageScore : "—"}
+                    {stats.averageScore !== null
+                      ? game.scoringKind === "time"
+                        ? formatSeconds(Math.round(stats.averageScore))
+                        : stats.averageScore
+                      : "—"}
                   </div>
                   <div className="text-[10px] text-slate-500">
-                    Avg ({game.scoreUnit})
+                    {game.scoringKind === "time"
+                      ? "Avg time"
+                      : `Avg (${game.scoreUnit})`}
                   </div>
                 </div>
                 <div className="rounded-xl bg-[#090b10] px-2 py-2">
                   <div className="font-mono text-xs font-bold text-emerald-300">
-                    {stats.bestScore !== null ? stats.bestScore : "—"}
+                    {stats.bestScore !== null
+                      ? game.scoringKind === "time"
+                        ? formatSeconds(Math.round(stats.bestScore))
+                        : stats.bestScore
+                      : "—"}
                   </div>
                   <div className="text-[10px] text-slate-500">
-                    Best {game.lowerIsBetter ? "(low)" : "(high)"}
+                    {game.scoringKind === "time"
+                      ? "Best (fast)"
+                      : `Best ${game.lowerIsBetter ? "(low)" : "(high)"}`}
                   </div>
                 </div>
                 <div className="rounded-xl bg-[#090b10] px-2 py-2">

@@ -117,6 +117,12 @@ export function extractDateFromText(
     if (valid) return valid;
   }
 
+  // 1b. Slash ISO URL date: 2026/12/08 (e.g. nytimes.com/crosswords/game/daily/2026/12/12)
+  for (const m of text.matchAll(/\b(20\d{2})\/(\d{1,2})\/(\d{1,2})\b/g)) {
+    const valid = buildValidDateKey(Number(m[1]), Number(m[2]), Number(m[3]));
+    if (valid) return valid;
+  }
+
   // 2. MM/DD/YYYY (or DD/MM/YYYY if first > 12)
   for (const m of text.matchAll(/\b(\d{1,2})\/(\d{1,2})\/(20\d{2})\b/g)) {
     const first = Number(m[1]);
