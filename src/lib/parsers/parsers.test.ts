@@ -457,8 +457,28 @@ describe("Unified Daily Digest Formatter", () => {
     },
   ];
 
-  it("builds compact recap with links, progress, and streak", () => {
-    const digest = buildDailyDigest(sampleEntries, gamesById, 10, 9, {
+  it("builds compact recap with links, progress, streak, and Perceptle/MapTap per-round scores", () => {
+    const withPerceptle: DailyEntry[] = [
+      ...sampleEntries,
+      {
+        id: "e3",
+        userId: "u1",
+        gameId: "perceptle",
+        date: "2026-12-08",
+        puzzleNumber: "147",
+        outcome: "none",
+        scoreValue: 52,
+        scoreMax: 100,
+        scoreDisplay: "D (52)",
+        normalizedScore: 52,
+        emojiGrid: "🔢 97  🎯 1  📐 98  🥁 10  ✂️ 55",
+        source: "paste",
+        createdAt: "2026-12-08T08:20:00Z",
+        updatedAt: "2026-12-08T08:20:00Z",
+      },
+    ];
+
+    const digest = buildDailyDigest(withPerceptle, gamesById, 10, 9, {
       format: "compact",
       includeLinks: true,
       includeStreak: true,
@@ -466,10 +486,13 @@ describe("Unified Daily Digest Formatter", () => {
       date: "2026-12-08",
     });
 
-    expect(digest).toContain("Dailydex — Dec 8 (2/10) • 🔥 9d streak");
-    expect(digest).toContain("Routle SF: 1/5");
+    expect(digest).toContain("Dailydex — Dec 8 (3/10) • 🔥 9d streak");
+    expect(digest).toContain("Routle SF: 1/5 | 🟩 ⬛ ⬛ ⬛ ⬛");
     expect(digest).toContain("https://www.routle.city/muni");
-    expect(digest).toContain("MapTap: 698 pts");
+    expect(digest).toContain("MapTap: 698 pts | 90👑 98🔥 63🫢 87🎓 41😶");
+    expect(digest).toContain(
+      "Perceptle #147: D (52) | 🔢 97 🎯 1 📐 98 🥁 10 ✂️ 55"
+    );
   });
 
   it("builds spoiler-safe recap without emoji grids", () => {

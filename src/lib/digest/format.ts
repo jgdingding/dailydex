@@ -67,8 +67,10 @@ export function buildDailyDigest(
     const label = game ? `${game.icon} ${game.shortName}` : entry.gameId;
     const puzzleTag = entry.puzzleNumber ? ` #${entry.puzzleNumber}` : "";
     const singleLineGrid =
-      entry.emojiGrid && !entry.emojiGrid.includes("\n") && entry.emojiGrid.length <= 28
-        ? ` ${entry.emojiGrid}`
+      entry.emojiGrid &&
+      !entry.emojiGrid.includes("\n") &&
+      entry.emojiGrid.length <= 56
+        ? ` | ${entry.emojiGrid.replace(/\s{2,}/g, " ").trim()}`
         : "";
     const link = options.includeLinks && game?.url ? ` — ${game.url}` : "";
     return `• ${label}${puzzleTag}: ${entry.scoreDisplay}${singleLineGrid}${link}`;
