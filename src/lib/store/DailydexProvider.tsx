@@ -93,6 +93,7 @@ interface DailydexContextValue {
   todayKey: string;
   isSupabaseReady: boolean;
   isLiveSupabaseSession: boolean;
+  isAdmin: boolean;
   cloudUserEmail: string | null;
   syncError: string | null;
   dismissSyncError: () => void;
@@ -215,6 +216,8 @@ export function DailydexProvider({ children }: { children: React.ReactNode }) {
   const [todayKey, setTodayKey] = useState<string>(() => toLocalDateKey());
   const [ready, setReady] = useState(false);
   const [isLiveSupabaseSession, setIsLiveSupabaseSession] = useState(false);
+  const [isAdmin, setIsAdmin] = useState(false);
+  const [remoteSystemGames, setRemoteSystemGames] = useState<GameDefinition[]>([]);
   const [cloudUserEmail, setCloudUserEmail] = useState<string | null>(null);
   const [syncError, setSyncError] = useState<string | null>(null);
   const [localMigrationCount, setLocalMigrationCount] = useState(0);
@@ -327,6 +330,7 @@ export function DailydexProvider({ children }: { children: React.ReactNode }) {
 
         if (snapshot) {
           hydratedUserIdRef.current = user.id;
+          setRemoteSystemGames(snapshot.systemGames);
           const users = snapshot.users.some((u) => u.id === user.id)
             ? snapshot.users
             : [fallbackProfile, ...snapshot.users];
@@ -412,6 +416,8 @@ export function DailydexProvider({ children }: { children: React.ReactNode }) {
         hydratedUserIdRef.current = null;
         liveSessionRef.current = false;
         setIsLiveSupabaseSession(false);
+        setIsAdmin(false);
+        setRemoteSystemGames([]);
         setCloudUserEmail(null);
         setSyncError(null);
         setLocalMigrationCount(0);
@@ -453,6 +459,33 @@ export function DailydexProvider({ children }: { children: React.ReactNode }) {
     };
   }, [isLiveSupabaseSession, hydrateCloudSession]);
 
+  // Check server-verified admin status once per signed-in session (for conditional /admin nav link)
+  useEffect(() => {
+    if (!isLiveSupabaseSession) {
+      setIsAdmin(false);
+      return;
+    }
+    const supabase = getSupabaseClient();
+    if (!supabase) return;
+    let active = true;
+    void supabase.auth.getSession().then(async ({ data: { session } }) => {
+      if (!active || !session?.access_token) return;
+      try {
+        const res = await fetch("/api/admin/me", {
+          headers: { Authorization: `Bearer ${session.access_token}` },
+        });
+        if (!active || !res.ok) return;
+        const data = (await res.json()) as { isAdmin?: boolean };
+        if (active) setIsAdmin(Boolean(data.isAdmin));
+      } catch {
+        // ignore
+      }
+    });
+    return () => {
+      active = false;
+    };
+  }, [isLiveSupabaseSession]);
+
   // Persist to localStorage in local mode
   useEffect(() => {
     if (!ready || isLiveSupabaseSession) return;
@@ -463,10 +496,24 @@ export function DailydexProvider({ children }: { children: React.ReactNode }) {
     }
   }, [state, ready, isLiveSupabaseSession]);
 
-  const allGames = useMemo(
-    () => [...BUILT_IN_GAMES, ...state.customGames],
-    [state.customGames]
-  );
+  const allGames = useMemo(() => {
+    if (remoteSystemGames.length === 0) {
+      return [...BUILT_IN_GAMES, ...state.customGames];
+    }
+    const remoteById = new Map(remoteSystemGames.map((g) => [g.id, g]));
+    const builtInIds = new Set(BUILT_IN_GAMES.map((g) => g.id));
+    // Merge remote admin updates over static built-ins (preserving client rankOptions), then append admin-added global games
+    const mergedBuiltIns = BUILT_IN_GAMES.map((g) => {
+      const remote = remoteById.get(g.id);
+      return remote
+        ? { ...remote, rankOptions: g.rankOptions ?? remote.rankOptions }
+        : g;
+    });
+    const extraGlobalGames = remoteSystemGames.filter(
+      (g) => !builtInIds.has(g.id)
+    );
+    return [...mergedBuiltIns, ...extraGlobalGames, ...state.customGames];
+  }, [remoteSystemGames, state.customGames]);
 
   const gamesById = useMemo(() => {
     const map: Record<string, GameDefinition> = {};
@@ -1397,6 +1444,8 @@ export function DailydexProvider({ children }: { children: React.ReactNode }) {
     hydratedUserIdRef.current = null;
     liveSessionRef.current = false;
     setIsLiveSupabaseSession(false);
+    setIsAdmin(false);
+    setRemoteSystemGames([]);
     setCloudUserEmail(null);
     setSyncError(null);
     setLocalMigrationCount(0);
@@ -1429,6 +1478,7 @@ export function DailydexProvider({ children }: { children: React.ReactNode }) {
       todayKey,
       isSupabaseReady: isSupabaseConfigured,
       isLiveSupabaseSession,
+      isAdmin,
       cloudUserEmail,
       syncError,
       dismissSyncError,
@@ -1472,6 +1522,7 @@ export function DailydexProvider({ children }: { children: React.ReactNode }) {
       ready,
       todayKey,
       isLiveSupabaseSession,
+      isAdmin,
       cloudUserEmail,
       syncError,
       dismissSyncError,

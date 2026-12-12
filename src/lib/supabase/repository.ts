@@ -137,6 +137,7 @@ function mapEntry(row: EntryRow): DailyEntry {
 
 export interface RemoteWorkspaceSnapshot {
   users: UserProfile[];
+  systemGames: GameDefinition[];
   customGames: GameDefinition[];
   friendCustomGames: GameDefinition[];
   activeGameIds: string[];
@@ -215,7 +216,7 @@ export async function fetchRemoteWorkspace(
 
   const [
     friendshipsRes,
-    customGamesRes,
+    gamesRes,
     userGamesRes,
     myEntriesRes,
     skippedRes,
@@ -224,7 +225,7 @@ export async function fetchRemoteWorkspace(
       .from("friendships")
       .select("*")
       .or(`requester_id.eq.${userId},addressee_id.eq.${userId}`),
-    supabase.from("games").select("*").eq("is_system", false),
+    supabase.from("games").select("*"),
     supabase
       .from("user_games")
       .select("game_id, is_active, sort_order")
@@ -242,7 +243,7 @@ export async function fetchRemoteWorkspace(
   // If critical core queries failed, fail cleanly instead of clobbering UI with empty arrays
   const coreError =
     friendshipsRes.error?.message ||
-    customGamesRes.error?.message ||
+    gamesRes.error?.message ||
     userGamesRes.error?.message ||
     myEntriesRes.error?.message ||
     skippedRes.error?.message;
@@ -294,11 +295,14 @@ export async function fetchRemoteWorkspace(
     mapProfile(p, userId)
   );
 
-  // Separate own custom games from friends' custom games (C6 fix)
-  const allCustomRows = ((customGamesRes.data ?? []) as GameRow[]).map(mapGame);
-  const customGames = allCustomRows.filter((g) => g.createdBy === userId);
-  const friendCustomGames = allCustomRows.filter(
-    (g) => g.createdBy && g.createdBy !== userId
+  // Separate global system games, own custom games, and friends' custom games (C6 fix)
+  const allGameRows = ((gamesRes.data ?? []) as GameRow[]).map(mapGame);
+  const systemGames = allGameRows.filter((g) => !g.isCustom);
+  const customGames = allGameRows.filter(
+    (g) => g.isCustom && g.createdBy === userId
+  );
+  const friendCustomGames = allGameRows.filter(
+    (g) => g.isCustom && g.createdBy && g.createdBy !== userId
   );
 
   const userGameRows = (userGamesRes.data ?? []) as Array<{
@@ -326,6 +330,7 @@ export async function fetchRemoteWorkspace(
   return {
     snapshot: {
       users,
+      systemGames,
       customGames,
       friendCustomGames,
       activeGameIds,

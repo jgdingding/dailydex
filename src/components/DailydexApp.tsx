@@ -15,6 +15,7 @@ import {
   LogOut,
   RotateCcw,
   Share2,
+  ShieldCheck,
   Upload,
   User,
   Users,
@@ -48,6 +49,7 @@ export function DailydexApp() {
   const {
     ready,
     isLiveSupabaseSession,
+    isAdmin,
     syncError,
     dismissSyncError,
     localMigrationCount,
@@ -282,6 +284,16 @@ export function DailydexApp() {
                       <User className="h-3.5 w-3.5 text-emerald-400" />
                       Profile &amp; Settings
                     </Link>
+                    {isAdmin && (
+                      <Link
+                        href="/admin"
+                        onClick={() => setAccountMenuOpen(false)}
+                        className="flex items-center gap-2 rounded-xl px-3 py-2 text-xs text-violet-300 transition hover:bg-violet-500/15"
+                      >
+                        <ShieldCheck className="h-3.5 w-3.5" />
+                        Admin Dashboard
+                      </Link>
+                    )}
                     {isLiveSupabaseSession && (
                       <button
                         type="button"
