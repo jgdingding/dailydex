@@ -48,6 +48,8 @@ export const MULTI_GAME_HOSTS = new Set([
   "linkedin.com",
   "routle.city",
   "less.gg",
+  "lessgames.com",
+  "mayhex.gg",
   "listdle.com",
 ]);
 

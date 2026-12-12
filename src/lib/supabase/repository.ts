@@ -618,3 +618,19 @@ export async function syncRemoveFriendship(
   if (error) return { ok: false, error: error.message };
   return { ok: true };
 }
+
+export async function fetchOrCreateShortcutToken(
+  supabase: SupabaseClient
+): Promise<{ token: string | null; error?: string }> {
+  const { data, error } = await supabase.rpc("get_or_create_shortcut_token");
+  if (error) return { token: null, error: error.message };
+  return { token: typeof data === "string" ? data : null };
+}
+
+export async function rotateShortcutToken(
+  supabase: SupabaseClient
+): Promise<{ token: string | null; error?: string }> {
+  const { data, error } = await supabase.rpc("rotate_shortcut_token");
+  if (error) return { token: null, error: error.message };
+  return { token: typeof data === "string" ? data : null };
+}

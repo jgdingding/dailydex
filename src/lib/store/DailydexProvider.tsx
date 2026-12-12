@@ -228,6 +228,7 @@ export function DailydexProvider({ children }: { children: React.ReactNode }) {
   const pendingGameCreationsRef = useRef<Map<string, Promise<boolean>>>(
     new Map()
   );
+  const lastForegroundSyncRef = useRef(0);
 
   // Schedule midnight rollover & refresh on tab focus (H5)
   useEffect(() => {
@@ -418,6 +419,34 @@ export function DailydexProvider({ children }: { children: React.ReactNode }) {
       subscription.unsubscribe();
     };
   }, [hydrateCloudSession]);
+
+  // Auto-refresh cloud state when returning to the PWA/tab (picks up silent iOS Shortcut & cross-device logs)
+  useEffect(() => {
+    if (!isLiveSupabaseSession) return;
+
+    const refreshOnForeground = () => {
+      if (document.visibilityState === "hidden") return;
+      if (pendingGameCreationsRef.current.size > 0) return;
+      const now = Date.now();
+      if (now - lastForegroundSyncRef.current < 8_000) return;
+      lastForegroundSyncRef.current = now;
+
+      const supabase = getSupabaseClient();
+      if (!supabase) return;
+      void supabase.auth.getSession().then(({ data: { session } }) => {
+        if (session?.user && liveSessionRef.current) {
+          void hydrateCloudSession(session.user, true);
+        }
+      });
+    };
+
+    window.addEventListener("focus", refreshOnForeground);
+    document.addEventListener("visibilitychange", refreshOnForeground);
+    return () => {
+      window.removeEventListener("focus", refreshOnForeground);
+      document.removeEventListener("visibilitychange", refreshOnForeground);
+    };
+  }, [isLiveSupabaseSession, hydrateCloudSession]);
 
   // Persist to localStorage in local mode
   useEffect(() => {
