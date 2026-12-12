@@ -25,15 +25,21 @@ function extractLines(text: string): string[] {
 }
 
 function parseDurationToSeconds(raw: string): number | null {
-  const mmss = raw.match(/(\d+):(\d{2})/);
+  const mmss = raw.match(/\b(\d{1,3}):(\d{2})\b/);
   if (mmss) {
     return Number(mmss[1]) * 60 + Number(mmss[2]);
   }
-  const minSec = raw.match(/(?:(\d+)\s*m)?\s*(\d+)\s*s/i);
+  const minSec = raw.match(/(?:(\d+)\s*m\s*)?(\d+)\s*(?:secs?|s)\b/i);
   if (minSec) {
     return Number(minSec[1] || 0) * 60 + Number(minSec[2]);
   }
   return null;
+}
+
+function stripDatesForScoreParsing(text: string): string {
+  return text
+    .replace(/\b20\d{2}-\d{2}-\d{2}\b/g, " ")
+    .replace(/\b\d{1,2}\/\d{1,2}\/20\d{2}\b/g, " ");
 }
 
 export function formatSeconds(seconds: number): string {
@@ -199,9 +205,8 @@ const PARSERS: GameParser[] = [
       const lines = extractLines(text);
       const orbLine =
         lines.find((l) => /[🟠🟢🔵🟣🔴🟡⚪⚫🏆]/u.test(l)) ?? "";
-      const tokens = Array.from(orbLine).filter((c) => c.trim().length > 0);
-      const hasTrophy = tokens.includes("🏆");
-      const orbCount = tokens.filter((t) => t !== "🏆").length;
+      const hasTrophy = /🏆/u.test(orbLine);
+      const orbCount = (orbLine.match(/[🟠🟢🔵🟣🔴🟡⚪⚫]/gu) ?? []).length;
       const won = hasTrophy || orbCount >= 6;
       const bonusOrbs = won ? Math.max(0, orbCount - 6) : 0;
 
@@ -244,7 +249,9 @@ const PARSERS: GameParser[] = [
     parse: (text, refDate) => {
       const lines = extractLines(text);
       const numMatch = text.match(/more\/less\s*#?(\d+)/i);
-      const fracMatch = text.match(/(\d+)\s*\/\s*(\d+)/);
+      const fracMatch = stripDatesForScoreParsing(text).match(
+        /\b(\d+)\s*\/\s*(\d+)\b/
+      );
       const scoreValue = fracMatch ? Number(fracMatch[1]) : null;
       const scoreMax = fracMatch ? Number(fracMatch[2]) : 25;
       const gridLines = lines.filter((l) => /[🟩🟥]{3,}/u.test(l));
@@ -824,16 +831,33 @@ const PARSERS: GameParser[] = [
 // UNIVERSAL SMART PARSER (Handles ANY unseen game share like Seedle, Framed...)
 // ============================================================================
 
-function normalizeHost(urlStr: string): { origin: string; host: string } | null {
+const MULTI_GAME_HOSTS = new Set([
+  "nytimes.com",
+  "linkedin.com",
+  "routle.city",
+  "less.gg",
+  "listdle.com",
+]);
+
+function normalizeHostAndPath(
+  urlStr: string
+): { origin: string; host: string; pathname: string } | null {
   try {
     const parsed = new URL(urlStr);
+    if (parsed.protocol !== "http:" && parsed.protocol !== "https:") return null;
     return {
       origin: parsed.origin,
       host: parsed.hostname.replace(/^www\./i, "").toLowerCase(),
+      pathname: parsed.pathname.replace(/\/+$/, "").toLowerCase() || "/",
     };
   } catch {
     return null;
   }
+}
+
+function normalizeHost(urlStr: string): { origin: string; host: string } | null {
+  const info = normalizeHostAndPath(urlStr);
+  return info ? { origin: info.origin, host: info.host } : null;
 }
 
 function titleFromHost(host: string): string {
@@ -881,18 +905,37 @@ function matchExistingGame(
   if (knownGames.length === 0) return null;
 
   const urlMatch = rawText.match(/https?:\/\/[^\s]+/i);
-  const pastedHost = urlMatch ? normalizeHost(urlMatch[0])?.host : null;
+  const pastedInfo = urlMatch ? normalizeHostAndPath(urlMatch[0]) : null;
   const lowerText = rawText.toLowerCase();
 
-  for (const game of knownGames) {
-    if (pastedHost && game.url) {
-      const gameHost = normalizeHost(game.url)?.host;
-      if (gameHost && gameHost === pastedHost) {
+  // Pass 1: exact URL path match (handles multi-game publishers like nytimes.com, linkedin.com, routle.city)
+  if (pastedInfo) {
+    for (const game of knownGames) {
+      if (!game.url) continue;
+      const gameInfo = normalizeHostAndPath(game.url);
+      if (!gameInfo || gameInfo.host !== pastedInfo.host) continue;
+
+      if (MULTI_GAME_HOSTS.has(pastedInfo.host)) {
+        if (
+          gameInfo.pathname !== "/" &&
+          (pastedInfo.pathname === gameInfo.pathname ||
+            pastedInfo.pathname.startsWith(`${gameInfo.pathname}/`))
+        ) {
+          return game;
+        }
+      } else {
         return game;
       }
     }
+  }
+
+  // Pass 2: explicit game name word-boundary match
+  for (const game of knownGames) {
     const escaped = game.name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-    if (escaped.length >= 3 && new RegExp(`\\b${escaped}\\b`, "i").test(lowerText)) {
+    if (
+      escaped.length >= 3 &&
+      new RegExp(`\\b${escaped}\\b`, "i").test(lowerText)
+    ) {
       return game;
     }
   }
@@ -940,20 +983,23 @@ function extractUniversalDetails(rawText: string, refDate: Date) {
   let outcome: EntryOutcome = "none";
   let hasWinLoss = false;
 
-  const gradeFracMatch = rawText.match(
+  const scoreSearchText = stripDatesForScoreParsing(rawText);
+  const gradeFracMatch = scoreSearchText.match(
     /grade[:\s-]*([SABCDEF][+-]?)\s*\(\s*(\d+(?:\.\d+)?)\s*\/\s*(\d+(?:\.\d+)?)\s*\)/i
   );
-  const gradeNumMatch = rawText.match(
+  const gradeNumMatch = scoreSearchText.match(
     /grade[:\s-]*([SABCDEF][+-]?)\s*\(\s*(\d+(?:\.\d+)?)\s*\)/i
   );
-  const fracMatch = rawText.match(/\b([0-9X]+)\s*\/\s*(\d+)\b/i);
-  const scoreLabelMatch = rawText.match(
+  const fracMatch = scoreSearchText.match(/\b([0-9X]+)\s*\/\s*(\d+)\b/i);
+  const scoreLabelMatch = scoreSearchText.match(
     /(?:final\s+score|score|points|pts)[:\s]+([\d,]+(?:\.\d+)?)/i
   );
-  const attemptsMatch = rawText.match(/\battempts?[:\s]+(\d+)\b/i);
-  const guessesMatch = rawText.match(/\bguesses?[:\s]+(\d+)\b/i);
-  const hintsMatch = rawText.match(/\bhints?[:\s]+(\d+)\b/i);
-  const timeMatch = rawText.match(/(?:time|⏱️?)[:\s]*(\d+:\d{2}|\d+m\s*\d+s)/i);
+  const attemptsMatch = scoreSearchText.match(/\battempts?[:\s]+(\d+)\b/i);
+  const guessesMatch = scoreSearchText.match(/\bguesses?[:\s]+(\d+)\b/i);
+  const hintsMatch = scoreSearchText.match(/\bhints?[:\s]+(\d+)\b/i);
+  const timeMatch = scoreSearchText.match(
+    /(?:time|⏱️?)[:\s]*(\d+:\d{2}|\d+m\s*\d+s\b)/i
+  );
 
   if (gradeFracMatch) {
     const grade = gradeFracMatch[1].toUpperCase();

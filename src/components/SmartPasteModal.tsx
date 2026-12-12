@@ -12,7 +12,8 @@ import {
 } from "lucide-react";
 import { useDailydex } from "@/lib/store/DailydexProvider";
 import { extractFallbackGuess, parseGameShareText } from "@/lib/parsers";
-import { SAMPLE_PASTES } from "@/lib/games/catalog";
+import { getSamplePastesForDate } from "@/lib/games/catalog";
+import { sanitizeHttpUrl } from "@/lib/utils/url";
 import type { EntryOutcome } from "@/types/dailydex";
 
 interface SmartPasteModalProps {
@@ -86,16 +87,29 @@ export function SmartPasteModal({
     }
   }, [parsed, fallback, selectedDate, gamesById]);
 
+  const samplePastes = useMemo(
+    () => getSamplePastesForDate(selectedDate),
+    [selectedDate]
+  );
+
   if (!open) return null;
 
   const detectedExistingGame =
     parsed?.gameId ? gamesById[parsed.gameId] : null;
+  const assignedExistingGame =
+    assignGameId !== "__new__" ? gamesById[assignGameId] : null;
   const displayIcon =
-    detectedExistingGame?.icon ?? parsed?.suggestedGame?.icon ?? "🎮";
+    assignedExistingGame?.icon ??
+    detectedExistingGame?.icon ??
+    parsed?.suggestedGame?.icon ??
+    "🎮";
   const displayName =
-    editingDetected && editName.trim()
-      ? editName.trim()
-      : detectedExistingGame?.name ?? parsed?.suggestedGame?.name ?? "Daily Game";
+    parsed?.parserMode === "universal" && assignGameId === "__new__"
+      ? editName.trim() || parsed?.suggestedGame?.name || "Daily Game"
+      : assignedExistingGame?.name ??
+        detectedExistingGame?.name ??
+        parsed?.suggestedGame?.name ??
+        "Daily Game";
 
   const handleSaveParsed = () => {
     if (!parsed) return;
@@ -112,7 +126,7 @@ export function SmartPasteModal({
           ...parsed.suggestedGame,
           name: finalName,
           shortName: finalName.slice(0, 14),
-          url: editUrl.trim() || parsed.suggestedGame.url,
+          url: sanitizeHttpUrl(editUrl.trim() || parsed.suggestedGame.url),
           hasWinLoss:
             editOutcome === "won" || editOutcome === "lost"
               ? true
@@ -161,7 +175,7 @@ export function SmartPasteModal({
         name: finalName,
         shortName: finalName.slice(0, 14),
         category: "custom",
-        url: editUrl.trim(),
+        url: sanitizeHttpUrl(editUrl.trim()),
         icon: "🎮",
         accentColor: "#ec4899",
         scoringKind: "points",
@@ -317,7 +331,7 @@ export function SmartPasteModal({
               Try with a real sample share:
             </div>
             <div className="flex flex-wrap gap-1.5">
-              {SAMPLE_PASTES.map((sample) => (
+              {samplePastes.map((sample) => (
                 <button
                   key={sample.label}
                   type="button"
@@ -389,9 +403,9 @@ export function SmartPasteModal({
                           {editOutcome}
                         </span>
                       )}
-                      {parsedMetaBadges.map((b) => (
+                      {parsedMetaBadges.map((b, idx) => (
                         <span
-                          key={b}
+                          key={`${b}-${idx}`}
                           className="rounded-md bg-white/10 px-1.5 py-0.5 text-[11px] text-slate-200"
                         >
                           {b}

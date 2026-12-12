@@ -16,6 +16,7 @@ import {
 } from "lucide-react";
 import { useDailydex } from "@/lib/store/DailydexProvider";
 import { CATEGORY_META } from "@/lib/games/catalog";
+import { sanitizeHttpUrl, urlsMatchSameGame } from "@/lib/utils/url";
 import type { GameCategory, ScoringKind } from "@/types/dailydex";
 import type { ImportedGameMetadata } from "@/lib/import/scrape";
 
@@ -24,14 +25,6 @@ interface CatalogViewProps {
 }
 
 const ICON_CHOICES = ["🎮", "🧠", "🗺️", "🔤", "🎯", "🎲", "⚡", "🪐", "🏆", "🐝"];
-
-function normalizeHost(raw: string): string {
-  try {
-    return new URL(raw).hostname.replace(/^www\./i, "").toLowerCase();
-  } catch {
-    return "";
-  }
-}
 
 export function CatalogView({ onToast }: CatalogViewProps) {
   const {
@@ -80,16 +73,14 @@ export function CatalogView({ onToast }: CatalogViewProps) {
     });
   }, [allGames, categoryFilter, searchQuery]);
 
-  // Check if scraped preview already exists in catalog (by URL host or exact name)
+  // Check if scraped preview already exists in catalog (path-aware for multi-game hosts)
   const matchingExisting = useMemo(() => {
     if (!preview) return null;
-    const previewHost = normalizeHost(preview.url);
     const previewName = preview.name.trim().toLowerCase();
     return (
       allGames.find((g) => {
         if (g.name.trim().toLowerCase() === previewName) return true;
-        const gHost = normalizeHost(g.url);
-        return Boolean(previewHost && gHost && gHost === previewHost);
+        return urlsMatchSameGame(g.url, preview.url);
       }) ?? null
     );
   }, [preview, allGames]);
@@ -143,7 +134,7 @@ export function CatalogView({ onToast }: CatalogViewProps) {
       shortName: (preview.name.trim() || "Daily Game").slice(0, 14),
       publisher: preview.publisher,
       category: preview.category,
-      url: preview.url,
+      url: sanitizeHttpUrl(preview.url),
       icon: preview.icon,
       accentColor: preview.accentColor,
       scoringKind: preview.scoringKind,
@@ -165,7 +156,7 @@ export function CatalogView({ onToast }: CatalogViewProps) {
       name: name.trim(),
       shortName: name.trim().slice(0, 14),
       category: "custom",
-      url: url.trim(),
+      url: sanitizeHttpUrl(url.trim()),
       icon,
       accentColor: "#ec4899",
       scoringKind,
@@ -299,15 +290,20 @@ export function CatalogView({ onToast }: CatalogViewProps) {
                   </div>
                   <p className="text-xs text-slate-300">{preview.description}</p>
                   <div className="flex flex-wrap items-center gap-3 text-[11px] text-slate-400">
-                    <a
-                      href={preview.url}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="inline-flex items-center gap-1 font-mono text-emerald-300 hover:underline"
-                    >
-                      {preview.url}
-                      <ExternalLink className="h-3 w-3" />
-                    </a>
+                    {(() => {
+                      const safePreviewHref = sanitizeHttpUrl(preview.url);
+                      return safePreviewHref ? (
+                        <a
+                          href={safePreviewHref}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="inline-flex items-center gap-1 font-mono text-emerald-300 hover:underline"
+                        >
+                          {safePreviewHref}
+                          <ExternalLink className="h-3 w-3" />
+                        </a>
+                      ) : null;
+                    })()}
                     {matchingExisting && (
                       <span className="rounded-md bg-emerald-500/15 px-2 py-0.5 text-emerald-300">
                         Already in catalog as &ldquo;{matchingExisting.name}&rdquo;
@@ -439,6 +435,13 @@ export function CatalogView({ onToast }: CatalogViewProps) {
                       <button
                         type="button"
                         onClick={() => {
+                          if (
+                            !window.confirm(
+                              `Delete custom game "${game.name}" and its logged scores?`
+                            )
+                          ) {
+                            return;
+                          }
                           deleteCustomGame(game.id);
                           onToast(`Deleted custom game ${game.name}`);
                         }}
@@ -484,17 +487,20 @@ export function CatalogView({ onToast }: CatalogViewProps) {
                 </p>
               </div>
 
-              {game.url && (
-                <a
-                  href={game.url}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="mt-3 inline-flex items-center gap-1 text-[11px] text-slate-400 hover:text-emerald-300"
-                >
-                  {game.url.replace(/^https?:\/\/(www\.)?/, "")}
-                  <ExternalLink className="h-3 w-3" />
-                </a>
-              )}
+              {(() => {
+                const safeHref = sanitizeHttpUrl(game.url);
+                return safeHref ? (
+                  <a
+                    href={safeHref}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="mt-3 inline-flex items-center gap-1 text-[11px] text-slate-400 hover:text-emerald-300"
+                  >
+                    {safeHref.replace(/^https?:\/\/(www\.)?/, "")}
+                    <ExternalLink className="h-3 w-3" />
+                  </a>
+                ) : null;
+              })()}
             </div>
           );
         })}

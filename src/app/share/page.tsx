@@ -18,16 +18,17 @@ import { useDailydex } from "@/lib/store/DailydexProvider";
 import { parseGameShareText } from "@/lib/parsers";
 import { classifyIncomingShare } from "@/lib/share/classify";
 import { formatReadableDate } from "@/lib/utils/date";
+import { extractSafeOriginPath, sanitizeHttpUrl } from "@/lib/utils/url";
 import type { ImportedGameMetadata } from "@/lib/import/scrape";
 import type { DailyEntry, GameDefinition } from "@/types/dailydex";
 
-function normalizeHost(raw: string): string {
-  try {
-    return new URL(raw).hostname.replace(/^www\./i, "").toLowerCase();
-  } catch {
-    return "";
-  }
-}
+const MULTI_GAME_HOSTS = new Set([
+  "nytimes.com",
+  "linkedin.com",
+  "routle.city",
+  "less.gg",
+  "listdle.com",
+]);
 
 function ShareTargetContent() {
   const searchParams = useSearchParams();
@@ -40,12 +41,14 @@ function ShareTargetContent() {
     upsertEntry,
     deleteEntry,
     addCustomGame,
-    toggleActiveGame,
+    deleteCustomGame,
+    setGameActive,
   } = useDailydex();
 
   const titleParam = searchParams.get("title");
   const textParam = searchParams.get("text");
   const urlParam = searchParams.get("url");
+  const shareKey = `${titleParam ?? ""}||${textParam ?? ""}||${urlParam ?? ""}`;
 
   const classified = useMemo(
     () =>
@@ -57,15 +60,14 @@ function ShareTargetContent() {
     [titleParam, textParam, urlParam]
   );
 
-  // Score auto-import state
-  const processedRef = useRef(false);
+  // Track which exact shareKey was processed so client-side param changes re-run cleanly (L2 fix)
+  const processedKeyRef = useRef<string | null>(null);
   const [savedEntry, setSavedEntry] = useState<DailyEntry | null>(null);
   const [savedGame, setSavedGame] = useState<GameDefinition | null>(null);
   const [autoCreatedNewGame, setAutoCreatedNewGame] = useState(false);
   const [undone, setUndone] = useState(false);
   const [unparsedText, setUnparsedText] = useState<string | null>(null);
 
-  // Listdle / URL link import state
   const [linkLoading, setLinkLoading] = useState(false);
   const [linkError, setLinkError] = useState<string | null>(null);
   const [scrapedGame, setScrapedGame] = useState<ImportedGameMetadata | null>(
@@ -73,15 +75,24 @@ function ShareTargetContent() {
   );
   const [linkImportedName, setLinkImportedName] = useState<string | null>(null);
 
-  // Manual fallback form if shared text couldn't be parsed automatically
   const [fallbackGameId, setFallbackGameId] = useState<string>("");
   const [fallbackScore, setFallbackScore] = useState("Logged");
 
   useEffect(() => {
-    if (!ready || processedRef.current) return;
+    // Wait until both local & Supabase cloud hydration settle (`ready === true`) (C1 fix)
+    if (!ready || processedKeyRef.current === shareKey) return;
+    processedKeyRef.current = shareKey;
+
+    setSavedEntry(null);
+    setSavedGame(null);
+    setAutoCreatedNewGame(false);
+    setUndone(false);
+    setUnparsedText(null);
+    setLinkError(null);
+    setScrapedGame(null);
+    setLinkImportedName(null);
 
     if (classified.kind === "score") {
-      processedRef.current = true;
       const parsed = parseGameShareText(
         classified.combinedText,
         new Date(),
@@ -127,7 +138,6 @@ function ShareTargetContent() {
       setSavedGame(targetGame);
       setSavedEntry(entry);
     } else if (classified.kind === "game-link") {
-      processedRef.current = true;
       setLinkLoading(true);
       fetch("/api/import-game", {
         method: "POST",
@@ -150,17 +160,36 @@ function ShareTargetContent() {
         })
         .finally(() => setLinkLoading(false));
     }
-  }, [ready, classified, allGames, gamesById, todayKey, addCustomGame, upsertEntry]);
+  }, [
+    ready,
+    shareKey,
+    classified,
+    allGames,
+    gamesById,
+    todayKey,
+    addCustomGame,
+    upsertEntry,
+  ]);
 
+  // M1 fix: path-aware dedup on shared publisher hosts
   const matchingExistingForLink = useMemo(() => {
     if (!scrapedGame) return null;
-    const host = normalizeHost(scrapedGame.url);
+    const targetInfo = extractSafeOriginPath(scrapedGame.url);
     const lowerName = scrapedGame.name.trim().toLowerCase();
     return (
       allGames.find((g) => {
         if (g.name.trim().toLowerCase() === lowerName) return true;
-        const gHost = normalizeHost(g.url);
-        return Boolean(host && gHost && gHost === host);
+        if (!targetInfo) return false;
+        const gInfo = extractSafeOriginPath(g.url);
+        if (!gInfo || gInfo.host !== targetInfo.host) return false;
+        if (MULTI_GAME_HOSTS.has(targetInfo.host)) {
+          return (
+            gInfo.pathname !== "/" &&
+            (targetInfo.pathname === gInfo.pathname ||
+              targetInfo.pathname.startsWith(`${gInfo.pathname}/`))
+          );
+        }
+        return true;
       }) ?? null
     );
   }, [scrapedGame, allGames]);
@@ -169,7 +198,7 @@ function ShareTargetContent() {
     if (!scrapedGame) return;
     if (matchingExistingForLink) {
       if (!activeGameIds.includes(matchingExistingForLink.id)) {
-        toggleActiveGame(matchingExistingForLink.id);
+        setGameActive(matchingExistingForLink.id, true);
       }
       setLinkImportedName(matchingExistingForLink.name);
       return;
@@ -180,7 +209,7 @@ function ShareTargetContent() {
       shortName: scrapedGame.shortName,
       publisher: scrapedGame.publisher,
       category: scrapedGame.category,
-      url: scrapedGame.url,
+      url: sanitizeHttpUrl(scrapedGame.url),
       icon: scrapedGame.icon,
       accentColor: scrapedGame.accentColor,
       scoringKind: scrapedGame.scoringKind,
@@ -212,6 +241,8 @@ function ShareTargetContent() {
     setSavedEntry(entry);
     setUnparsedText(null);
   };
+
+  const safeScrapedUrl = scrapedGame ? sanitizeHttpUrl(scrapedGame.url) : "";
 
   return (
     <main className="flex min-h-screen items-center justify-center bg-[#090b10] px-4 py-10 text-slate-100">
@@ -301,6 +332,9 @@ function ShareTargetContent() {
                 type="button"
                 onClick={() => {
                   deleteEntry(savedEntry.id);
+                  if (autoCreatedNewGame) {
+                    deleteCustomGame(savedGame.id);
+                  }
                   setUndone(true);
                 }}
                 className="inline-flex min-h-[38px] items-center gap-1.5 rounded-xl border border-white/10 bg-white/5 px-3.5 py-2 text-xs font-medium text-slate-300 transition hover:bg-white/10 hover:text-white"
@@ -362,15 +396,17 @@ function ShareTargetContent() {
                   <p className="text-xs text-slate-300">
                     {scrapedGame.description}
                   </p>
-                  <a
-                    href={scrapedGame.url}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="inline-flex items-center gap-1 font-mono text-[11px] text-emerald-300 hover:underline"
-                  >
-                    {scrapedGame.url}
-                    <ExternalLink className="h-3 w-3" />
-                  </a>
+                  {safeScrapedUrl && (
+                    <a
+                      href={safeScrapedUrl}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-flex items-center gap-1 font-mono text-[11px] text-emerald-300 hover:underline"
+                    >
+                      {safeScrapedUrl}
+                      <ExternalLink className="h-3 w-3" />
+                    </a>
+                  )}
                 </div>
               </div>
             </div>

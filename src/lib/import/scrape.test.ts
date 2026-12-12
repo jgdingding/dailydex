@@ -62,4 +62,25 @@ describe("Listdle & Game URL Metadata Scraper", () => {
       cleanPlayableUrl("https://wonderhop.io/en/?utm_source=listdle&lang=en")
     ).toBe("https://wonderhop.io/en/?lang=en");
   });
+
+  it("decodes hex & non-BMP entities and strips dangerous javascript: URLs safely", () => {
+    const maliciousHtml = `
+      <html>
+        <head>
+          <title>Puzzle &#x1F3AE; &amp; Fun &#x2014; Daily</title>
+          <meta property="og:image" content="javascript:alert(1)">
+          <script type="application/ld+json">{"@type":"SoftwareApplication","name":"Puzzle &#x1F3AE;","url":"javascript:alert(2)"}</script>
+        </head>
+      </html>
+    `;
+
+    const result = extractGameMetadataFromHtml(
+      maliciousHtml,
+      "https://safe-game.example/play"
+    );
+
+    expect(result.name).toBe("Puzzle 🎮");
+    expect(result.url).toBe("https://safe-game.example/play");
+    expect(result.imageUrl).toBeUndefined();
+  });
 });

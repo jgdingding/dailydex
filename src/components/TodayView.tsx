@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useMemo, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import {
   Check,
   CheckCircle2,
@@ -21,10 +21,11 @@ import {
 } from "lucide-react";
 import { useDailydex } from "@/lib/store/DailydexProvider";
 import { parseGameShareText } from "@/lib/parsers";
-import { CATEGORY_META, SAMPLE_PASTES } from "@/lib/games/catalog";
+import { CATEGORY_META, getSamplePastesForDate } from "@/lib/games/catalog";
 import { computeOverallStreak } from "@/lib/analytics/stats";
 import { buildDailyDigest } from "@/lib/digest/format";
 import { formatShortDate } from "@/lib/utils/date";
+import { sanitizeHttpUrl } from "@/lib/utils/url";
 import type { DailyEntry, GameDefinition } from "@/types/dailydex";
 import type { ToastPayload } from "@/components/DailydexApp";
 
@@ -58,13 +59,20 @@ export function TodayView({
     upsertEntry,
     addCustomGame,
     deleteEntry,
-    toggleActiveGame,
+    setGameActive,
     skipGameForDate,
     unskipGameForDate,
   } = useDailydex();
 
   const [inlinePaste, setInlinePaste] = useState("");
   const [quickCopied, setQuickCopied] = useState(false);
+  const copyTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (copyTimerRef.current) clearTimeout(copyTimerRef.current);
+    };
+  }, []);
 
   const isToday = selectedDate === todayKey;
   const dateLabel = formatShortDate(selectedDate);
@@ -198,18 +206,18 @@ export function TodayView({
       await navigator.clipboard.writeText(text);
       setQuickCopied(true);
       onToast("Copied unified daily recap!");
-      setTimeout(() => setQuickCopied(false), 1800);
+      if (copyTimerRef.current) clearTimeout(copyTimerRef.current);
+      copyTimerRef.current = setTimeout(() => setQuickCopied(false), 1800);
     } catch {
       onOpenDigest();
     }
   };
 
   const quickSamples = useMemo(() => {
-    const unplayed = SAMPLE_PASTES.filter((s) => !loggedGameIds.has(s.gameId));
-    return unplayed.length > 0
-      ? unplayed.slice(0, 5)
-      : SAMPLE_PASTES.slice(0, 5);
-  }, [loggedGameIds]);
+    const samples = getSamplePastesForDate(selectedDate);
+    const unplayed = samples.filter((s) => !loggedGameIds.has(s.gameId));
+    return unplayed.length > 0 ? unplayed.slice(0, 5) : samples.slice(0, 5);
+  }, [loggedGameIds, selectedDate]);
 
   const radius = 34;
   const circumference = 2 * Math.PI * radius;
@@ -475,7 +483,7 @@ export function TodayView({
               No games in your daily rotation yet
             </p>
             <p className="max-w-md text-xs text-slate-400">
-              Pick the games you actually play from the 44-game catalog (NYT,
+              Pick the games you actually play from the {allGames.length}-game catalog (NYT,
               LinkedIn, Routle, Listdle favorites, or import any Listdle link) —
               or just paste your first score above and we&apos;ll track it automatically.
             </p>
@@ -562,12 +570,12 @@ export function TodayView({
                         <button
                           type="button"
                           onClick={() => {
-                            toggleActiveGame(game.id);
+                            setGameActive(game.id, false);
                             onToast({
                               message: `Stopped tracking ${game.name}`,
                               undoLabel: "Undo",
                               onUndo: () =>
-                                toggleActiveGame(game.id, originalIndex),
+                                setGameActive(game.id, true, originalIndex),
                             });
                           }}
                           title={`Remove ${game.name} from tracking`}
@@ -584,17 +592,20 @@ export function TodayView({
                   </div>
 
                   <div className="mt-4 flex items-center gap-2">
-                    {game.url && (
-                      <a
-                        href={game.url}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className="inline-flex min-h-[38px] flex-1 items-center justify-center gap-1.5 rounded-xl border border-white/10 bg-white/[0.04] px-3 py-2 text-xs font-medium text-slate-200 transition hover:bg-white/10 sm:min-h-0 sm:py-1.5"
-                      >
-                        Play
-                        <ExternalLink className="h-3 w-3 opacity-75" />
-                      </a>
-                    )}
+                    {(() => {
+                      const safeHref = sanitizeHttpUrl(game.url);
+                      return safeHref ? (
+                        <a
+                          href={safeHref}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="inline-flex min-h-[38px] flex-1 items-center justify-center gap-1.5 rounded-xl border border-white/10 bg-white/[0.04] px-3 py-2 text-xs font-medium text-slate-200 transition hover:bg-white/10 sm:min-h-0 sm:py-1.5"
+                        >
+                          Play
+                          <ExternalLink className="h-3 w-3 opacity-75" />
+                        </a>
+                      ) : null;
+                    })()}
                     <button
                       type="button"
                       onClick={() => onOpenQuickLog(game)}
@@ -791,9 +802,9 @@ export function TodayView({
 
                     {metaPills.length > 0 && (
                       <div className="mt-2.5 flex flex-wrap gap-1.5">
-                        {metaPills.map((pill) => (
+                        {metaPills.map((pill, idx) => (
                           <span
-                            key={pill}
+                            key={`${entry.id}-meta-${idx}`}
                             className="rounded-md bg-white/[0.05] px-2 py-0.5 text-[11px] text-slate-300"
                           >
                             {pill}

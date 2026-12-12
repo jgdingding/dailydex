@@ -26,6 +26,10 @@ button:disabled,
   cursor: not-allowed;
 }
 
+html {
+  scrollbar-gutter: stable;
+}
+
 html,
 body {
   background-color: var(--bg-canvas);

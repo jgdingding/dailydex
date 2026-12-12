@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import {
   Check,
@@ -11,14 +11,15 @@ import {
   Share2,
   Smartphone,
 } from "lucide-react";
+import { toLocalDateKey } from "@/lib/utils/date";
 
 type PlatformTab = "android" | "ios";
 
-const TEST_SCORE_SAMPLE = `Routle - New York Subway
-12/09/2026
-🟥 🟩 ⬛ ⬛ ⬛
-
-https://www.routle.city/mta`;
+function buildTestScoreSample(dateKey: string): string {
+  const [y, m, d] = dateKey.split("-");
+  const usDate = y && m && d ? `${m}/${d}/${y}` : dateKey;
+  return `Routle - New York Subway\n${usDate}\n🟥 🟩 ⬛ ⬛ ⬛\n\nhttps://www.routle.city/mta`;
+}
 
 export function MobileShareSetupCard() {
   const [platform, setPlatform] = useState<PlatformTab>("ios");
@@ -26,6 +27,7 @@ export function MobileShareSetupCard() {
   const [canInstallPrompt, setCanInstallPrompt] = useState(false);
   const [origin, setOrigin] = useState("https://your-dailydex-domain.vercel.app");
   const [copiedUrl, setCopiedUrl] = useState(false);
+  const copyTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   useEffect(() => {
     if (typeof window === "undefined") return;
@@ -33,9 +35,11 @@ export function MobileShareSetupCard() {
     setOrigin(window.location.origin);
 
     const ua = navigator.userAgent.toLowerCase();
+    const isIpadDesktopUa =
+      /macintosh/.test(ua) && (navigator.maxTouchPoints ?? 0) > 1;
     if (/android/.test(ua)) {
       setPlatform("android");
-    } else if (/iphone|ipad|ipod|macintosh/.test(ua)) {
+    } else if (/iphone|ipad|ipod/.test(ua) || isIpadDesktopUa) {
       setPlatform("ios");
     }
 
@@ -56,6 +60,7 @@ export function MobileShareSetupCard() {
     return () => {
       window.removeEventListener("dailydex-install-available", onAvailable);
       window.removeEventListener("dailydex-installed", onInstalled);
+      if (copyTimerRef.current) clearTimeout(copyTimerRef.current);
     };
   }, []);
 
@@ -76,13 +81,17 @@ export function MobileShareSetupCard() {
     try {
       await navigator.clipboard.writeText(shortcutTemplate);
       setCopiedUrl(true);
-      setTimeout(() => setCopiedUrl(false), 1800);
+      if (copyTimerRef.current) clearTimeout(copyTimerRef.current);
+      copyTimerRef.current = setTimeout(() => setCopiedUrl(false), 1800);
     } catch {
       // ignore
     }
   };
 
-  const testScoreHref = `/share?text=${encodeURIComponent(TEST_SCORE_SAMPLE)}`;
+  const testScoreHref = useMemo(
+    () => `/share?text=${encodeURIComponent(buildTestScoreSample(toLocalDateKey()))}`,
+    []
+  );
   const testListdleHref = `/share?url=${encodeURIComponent(
     "https://listdle.com/games/wonderhop/"
   )}`;

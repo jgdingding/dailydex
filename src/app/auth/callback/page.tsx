@@ -5,11 +5,20 @@ import { useRouter } from "next/navigation";
 import { Loader2 } from "lucide-react";
 import { getSupabaseClient } from "@/lib/supabase/client";
 
+// Module-level promise map deduplicates React StrictMode double-mount while still awaiting the in-flight PKCE exchange (M7 fix)
+const exchangePromises = new Map<
+  string,
+  Promise<{ error: { message: string } | null }>
+>();
+
 export default function AuthCallbackPage() {
   const router = useRouter();
   const [message, setMessage] = useState("Finishing sign in…");
 
   useEffect(() => {
+    let redirectTimer: number | null = null;
+    let active = true;
+
     const run = async () => {
       const supabase = getSupabaseClient();
       if (!supabase) {
@@ -17,29 +26,54 @@ export default function AuthCallbackPage() {
         return;
       }
 
-      const params = new URLSearchParams(window.location.search);
-      const code = params.get("code");
-      const errorDesc = params.get("error_description");
+      const searchParams = new URLSearchParams(window.location.search);
+      const hashParams = new URLSearchParams(
+        window.location.hash.replace(/^#/, "")
+      );
+
+      const errorDesc =
+        searchParams.get("error_description") ||
+        hashParams.get("error_description") ||
+        searchParams.get("error") ||
+        hashParams.get("error");
 
       if (errorDesc) {
-        setMessage(errorDesc);
-        setTimeout(() => router.replace("/login"), 2000);
+        if (active) setMessage(errorDesc);
+        redirectTimer = window.setTimeout(() => router.replace("/login"), 2000);
         return;
       }
 
+      const code = searchParams.get("code");
       if (code) {
-        const { error } = await supabase.auth.exchangeCodeForSession(code);
+        let promise = exchangePromises.get(code);
+        if (!promise) {
+          promise = supabase.auth
+            .exchangeCodeForSession(code)
+            .then(({ error }) => ({
+              error: error ? { message: error.message } : null,
+            }));
+          exchangePromises.set(code, promise);
+        }
+        const { error } = await promise;
         if (error) {
-          setMessage(error.message);
-          setTimeout(() => router.replace("/login"), 2000);
+          if (active) setMessage(error.message);
+          redirectTimer = window.setTimeout(
+            () => router.replace("/login"),
+            2000
+          );
           return;
         }
       }
 
-      router.replace("/");
+      if (active) router.replace("/");
     };
 
     void run();
+
+    return () => {
+      active = false;
+      if (redirectTimer !== null) window.clearTimeout(redirectTimer);
+    };
   }, [router]);
 
   return (

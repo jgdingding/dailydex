@@ -18,18 +18,22 @@ import type {
 } from "@/types/dailydex";
 import { BUILT_IN_GAMES, DEFAULT_ACTIVE_GAME_IDS } from "@/lib/games/catalog";
 import { toLocalDateKey } from "@/lib/utils/date";
+import { sanitizeHttpUrl } from "@/lib/utils/url";
 import {
   getSupabaseClient,
   isSupabaseConfigured,
 } from "@/lib/supabase/client";
 import {
   ensureUserProfile,
+  fetchFriendEntriesAndGames,
   fetchRemoteWorkspace,
-  syncAddFriendship,
+  findProfileByHandle,
+  syncAcceptFriendRequest,
   syncCreateCustomGame,
   syncDeleteCustomGame,
   syncDeleteEntry,
   syncRemoveFriendship,
+  syncSendFriendRequest,
   syncSkipGame,
   syncUpdateProfile,
   syncUpsertEntry,
@@ -52,6 +56,7 @@ const DEFAULT_LOCAL_USER: UserProfile = {
 interface PersistedState {
   activeUserId: string;
   customGames: GameDefinition[];
+  friendCustomGames: GameDefinition[];
   activeGameIds: string[];
   entries: DailyEntry[];
   skippedGames: SkippedGame[];
@@ -63,6 +68,8 @@ interface PersistedState {
 export interface UpsertEntryInput {
   gameId: string;
   date: string;
+  /** If editing an existing entry and moving it to a different date */
+  previousDate?: string;
   puzzleNumber?: string;
   outcome: DailyEntry["outcome"];
   scoreValue: number | null;
@@ -75,6 +82,11 @@ export interface UpsertEntryInput {
   source: "paste" | "manual";
 }
 
+interface FriendRequestItem {
+  friendship: Friendship;
+  user: UserProfile;
+}
+
 interface DailydexContextValue {
   ready: boolean;
   todayKey: string;
@@ -82,32 +94,47 @@ interface DailydexContextValue {
   isLiveSupabaseSession: boolean;
   cloudUserEmail: string | null;
   syncError: string | null;
+  dismissSyncError: () => void;
+  localMigrationCount: number;
+  migrateLocalDataToCloud: () => Promise<{ ok: boolean; message: string }>;
   currentUser: UserProfile;
-  allUsers: UserProfile[];
   customGames: GameDefinition[];
   allGames: GameDefinition[];
   gamesById: Record<string, GameDefinition>;
+  /** Includes friends' custom games for rendering FriendsView cards without polluting Catalog */
+  allDisplayGamesById: Record<string, GameDefinition>;
   activeGameIds: string[];
   activeGames: GameDefinition[];
   entries: DailyEntry[];
   myEntries: DailyEntry[];
   skippedGames: SkippedGame[];
   friends: UserProfile[];
-  discoverableUsers: UserProfile[];
+  incomingRequests: FriendRequestItem[];
+  outgoingRequests: FriendRequestItem[];
   spoilerShield: boolean;
   setSpoilerShield: (value: boolean) => void;
   upsertEntry: (input: UpsertEntryInput) => DailyEntry;
   deleteEntry: (entryId: string) => void;
   toggleActiveGame: (gameId: string, restoreIndex?: number) => void;
+  setGameActive: (
+    gameId: string,
+    isActive: boolean,
+    restoreIndex?: number
+  ) => void;
   skipGameForDate: (gameId: string, date: string) => void;
   unskipGameForDate: (gameId: string, date: string) => void;
   addCustomGame: (
-    game: Omit<GameDefinition, "id" | "isCustom">
+    game: Omit<GameDefinition, "id" | "isCustom" | "createdBy">
   ) => GameDefinition;
   deleteCustomGame: (gameId: string) => void;
-  addFriend: (userId: string) => void;
-  removeFriend: (userId: string) => void;
-  addFriendByHandle: (handle: string) => { ok: boolean; message: string };
+  sendFriendRequestByHandle: (
+    handle: string
+  ) => Promise<{ ok: boolean; message: string }>;
+  acceptFriendRequest: (
+    friendshipId: string,
+    friendId: string
+  ) => Promise<{ ok: boolean; message: string }>;
+  removeFriend: (userId: string) => Promise<{ ok: boolean; message: string }>;
   updateProfile: (
     patch: Partial<
       Pick<UserProfile, "displayName" | "username" | "avatarEmoji" | "tagline">
@@ -116,12 +143,12 @@ interface DailydexContextValue {
   signInWithSupabasePassword: (
     email: string,
     password: string
-  ) => Promise<{ ok: boolean; message: string }>;
+  ) => Promise<{ ok: boolean; signedIn?: boolean; message: string }>;
   signUpWithSupabasePassword: (
     email: string,
     password: string,
     displayName: string
-  ) => Promise<{ ok: boolean; message: string }>;
+  ) => Promise<{ ok: boolean; signedIn?: boolean; message: string }>;
   signInWithSupabaseGoogle: () => Promise<{ ok: boolean; message: string }>;
   signOut: () => Promise<void>;
   clearLocalData: () => void;
@@ -133,6 +160,7 @@ function createCleanState(): PersistedState {
   return {
     activeUserId: LOCAL_USER_ID,
     customGames: [],
+    friendCustomGames: [],
     activeGameIds: DEFAULT_ACTIVE_GAME_IDS,
     entries: [],
     skippedGames: [],
@@ -154,7 +182,11 @@ function loadLocalState(): PersistedState {
       ) {
         return {
           activeUserId: parsed.activeUserId || LOCAL_USER_ID,
-          customGames: parsed.customGames ?? [],
+          customGames: (parsed.customGames ?? []).map((g) => ({
+            ...g,
+            url: sanitizeHttpUrl(g.url),
+          })),
+          friendCustomGames: [],
           activeGameIds: parsed.activeGameIds,
           entries: parsed.entries,
           skippedGames: parsed.skippedGames ?? [],
@@ -174,14 +206,62 @@ function loadLocalState(): PersistedState {
 }
 
 export function DailydexProvider({ children }: { children: React.ReactNode }) {
-  const todayKey = useMemo(() => toLocalDateKey(), []);
+  // H5: Live todayKey that rolls over at local midnight + window focus
+  const [todayKey, setTodayKey] = useState<string>(() => toLocalDateKey());
   const [ready, setReady] = useState(false);
   const [isLiveSupabaseSession, setIsLiveSupabaseSession] = useState(false);
   const [cloudUserEmail, setCloudUserEmail] = useState<string | null>(null);
   const [syncError, setSyncError] = useState<string | null>(null);
+  const [localMigrationCount, setLocalMigrationCount] = useState(0);
   const [state, setState] = useState<PersistedState>(() => createCleanState());
+
+  // Refs for deterministic updates (H1, H2, C4, H9)
+  const stateRef = useRef<PersistedState>(state);
+  stateRef.current = state;
   const liveSessionRef = useRef(false);
   const hydratedUserIdRef = useRef<string | null>(null);
+  const hydrationSeqRef = useRef(0);
+  const inFlightHydrationRef = useRef<{
+    userId: string;
+    promise: Promise<void>;
+  } | null>(null);
+  const pendingGameCreationsRef = useRef<Map<string, Promise<boolean>>>(
+    new Map()
+  );
+
+  // Schedule midnight rollover & refresh on tab focus (H5)
+  useEffect(() => {
+    const refreshToday = () => {
+      const nowKey = toLocalDateKey();
+      setTodayKey((prev) => (prev === nowKey ? prev : nowKey));
+    };
+
+    refreshToday();
+
+    const now = new Date();
+    const nextMidnight = new Date(
+      now.getFullYear(),
+      now.getMonth(),
+      now.getDate() + 1,
+      0,
+      0,
+      2
+    );
+    const msUntilMidnight = Math.max(1000, nextMidnight.getTime() - now.getTime());
+    const midnightTimer = window.setTimeout(refreshToday, msUntilMidnight);
+
+    const onVisible = () => {
+      if (document.visibilityState === "visible") refreshToday();
+    };
+    window.addEventListener("focus", refreshToday);
+    document.addEventListener("visibilitychange", onVisible);
+
+    return () => {
+      window.clearTimeout(midnightTimer);
+      window.removeEventListener("focus", refreshToday);
+      document.removeEventListener("visibilitychange", onVisible);
+    };
+  }, [todayKey]);
 
   const hydrateCloudSession = useCallback(
     async (
@@ -195,92 +275,140 @@ export function DailydexProvider({ children }: { children: React.ReactNode }) {
       const supabase = getSupabaseClient();
       if (!supabase) return;
       if (!force && hydratedUserIdRef.current === user.id) return;
-      hydratedUserIdRef.current = user.id;
+      if (!force && inFlightHydrationRef.current?.userId === user.id) {
+        return inFlightHydrationRef.current.promise;
+      }
 
-      const fullName =
-        typeof user.user_metadata?.full_name === "string"
-          ? user.user_metadata.full_name
-          : null;
+      const seq = ++hydrationSeqRef.current;
 
-      const ensured = await ensureUserProfile(supabase, {
-        id: user.id,
-        email: user.email,
-        fullName,
+      const run = (async () => {
+        const fullName =
+          typeof user.user_metadata?.full_name === "string"
+            ? user.user_metadata.full_name
+            : null;
+
+        const ensured = await ensureUserProfile(supabase, {
+          id: user.id,
+          email: user.email,
+          fullName,
+        });
+        if (hydrationSeqRef.current !== seq) return;
+
+        const { snapshot, error } = await fetchRemoteWorkspace(supabase, user.id);
+        if (hydrationSeqRef.current !== seq) return;
+
+        liveSessionRef.current = true;
+        setIsLiveSupabaseSession(true);
+        setCloudUserEmail(user.email ?? null);
+        setSyncError(error ?? (ensured.ok ? null : ensured.error ?? null));
+
+        // Check if user had local entries before signing in (H9)
+        const localBackup = loadLocalState();
+        const localCount = localBackup.entries.filter(
+          (e) => e.userId === LOCAL_USER_ID
+        ).length;
+        setLocalMigrationCount(localCount);
+
+        const fallbackProfile: UserProfile = {
+          id: user.id,
+          username: (user.email ?? "player").split("@")[0].toLowerCase(),
+          displayName: fullName || (user.email ?? "Player").split("@")[0],
+          avatarEmoji: "🧩",
+          accentColor: "#10b981",
+          tagline: "",
+          isCurrentUser: true,
+        };
+
+        if (snapshot) {
+          hydratedUserIdRef.current = user.id;
+          const users = snapshot.users.some((u) => u.id === user.id)
+            ? snapshot.users
+            : [fallbackProfile, ...snapshot.users];
+
+          setState((prev) => ({
+            ...prev,
+            activeUserId: user.id,
+            users,
+            customGames: snapshot.customGames,
+            friendCustomGames: snapshot.friendCustomGames,
+            activeGameIds: snapshot.activeGameIds,
+            entries: snapshot.entries,
+            friendships: snapshot.friendships,
+            skippedGames: snapshot.skippedGames,
+          }));
+        } else {
+          // Keep hydratedUserIdRef null so subsequent retries aren't blocked (H9)
+          hydratedUserIdRef.current = null;
+          setState((prev) => ({
+            ...prev,
+            activeUserId: user.id,
+            users: prev.users.some((u) => u.id === user.id)
+              ? prev.users
+              : [fallbackProfile, ...prev.users],
+          }));
+        }
+      })().finally(() => {
+        if (inFlightHydrationRef.current?.promise === run) {
+          inFlightHydrationRef.current = null;
+        }
       });
 
-      const { snapshot, error } = await fetchRemoteWorkspace(supabase, user.id);
-      liveSessionRef.current = true;
-      setIsLiveSupabaseSession(true);
-      setCloudUserEmail(user.email ?? null);
-      setSyncError(error ?? (ensured.ok ? null : ensured.error ?? null));
-
-      const fallbackProfile: UserProfile = {
-        id: user.id,
-        username: (user.email ?? "player").split("@")[0].toLowerCase(),
-        displayName: fullName || (user.email ?? "Player").split("@")[0],
-        avatarEmoji: "🧩",
-        accentColor: "#10b981",
-        tagline: "",
-        isCurrentUser: true,
-      };
-
-      if (snapshot) {
-        const users = snapshot.users.some((u) => u.id === user.id)
-          ? snapshot.users
-          : [fallbackProfile, ...snapshot.users];
-
-        setState((prev) => ({
-          ...prev,
-          activeUserId: user.id,
-          users,
-          customGames: snapshot.customGames,
-          activeGameIds: snapshot.activeGameIds,
-          entries: snapshot.entries,
-          friendships: snapshot.friendships,
-          skippedGames: snapshot.skippedGames,
-        }));
-      } else {
-        setState((prev) => ({
-          ...prev,
-          activeUserId: user.id,
-          users: [fallbackProfile],
-        }));
-      }
+      inFlightHydrationRef.current = { userId: user.id, promise: run };
+      return run;
     },
     []
   );
 
-  // Hydrate local-first immediately, then upgrade to Supabase cloud if signed in
+  // C1 fix: Hold `ready` until Supabase session check + cloud hydration resolve
   useEffect(() => {
-    setState(loadLocalState());
-    setReady(true);
-
     const supabase = getSupabaseClient();
-    if (!supabase) return;
+    const localSnapshot = loadLocalState();
+
+    if (!supabase) {
+      setState(localSnapshot);
+      setReady(true);
+      return;
+    }
 
     let mounted = true;
 
-    supabase.auth.getSession().then(({ data: { session } }) => {
-      if (!mounted) return;
-      if (session?.user) {
-        void hydrateCloudSession(session.user);
+    const init = async () => {
+      try {
+        const {
+          data: { session },
+        } = await supabase.auth.getSession();
+        if (!mounted) return;
+        if (session?.user) {
+          await hydrateCloudSession(session.user);
+        } else {
+          setState(localSnapshot);
+        }
+      } catch {
+        if (!mounted) return;
+        setState(localSnapshot);
+      } finally {
+        if (mounted) setReady(true);
       }
-    });
+    };
+
+    void init();
 
     const {
       data: { subscription },
     } = supabase.auth.onAuthStateChange((event, session) => {
       if (!mounted) return;
       if (session?.user) {
-        // Never overwrite active state on routine token refreshes
-        if (event === "TOKEN_REFRESHED") return;
+        if (event === "TOKEN_REFRESHED" || event === "INITIAL_SESSION") return;
         void hydrateCloudSession(session.user);
       } else if (event === "SIGNED_OUT") {
+        hydrationSeqRef.current += 1;
+        inFlightHydrationRef.current = null;
         hydratedUserIdRef.current = null;
         liveSessionRef.current = false;
         setIsLiveSupabaseSession(false);
         setCloudUserEmail(null);
         setSyncError(null);
+        setLocalMigrationCount(0);
         setState(loadLocalState());
       }
     });
@@ -312,6 +440,15 @@ export function DailydexProvider({ children }: { children: React.ReactNode }) {
     return map;
   }, [allGames]);
 
+  // C6 fix: Friends' custom games only used for display lookup on FriendsView
+  const allDisplayGamesById = useMemo(() => {
+    const map: Record<string, GameDefinition> = { ...gamesById };
+    for (const g of state.friendCustomGames) {
+      if (!map[g.id]) map[g.id] = g;
+    }
+    return map;
+  }, [gamesById, state.friendCustomGames]);
+
   const activeGames = useMemo(
     () =>
       state.activeGameIds
@@ -336,6 +473,12 @@ export function DailydexProvider({ children }: { children: React.ReactNode }) {
     [state.skippedGames, currentUser.id]
   );
 
+  const usersById = useMemo(() => {
+    const map: Record<string, UserProfile> = {};
+    for (const u of state.users) map[u.id] = u;
+    return map;
+  }, [state.users]);
+
   const acceptedFriendIds = useMemo(
     () =>
       new Set(
@@ -354,41 +497,79 @@ export function DailydexProvider({ children }: { children: React.ReactNode }) {
     [state.users, acceptedFriendIds, currentUser.id]
   );
 
-  const discoverableUsers = useMemo(
+  const incomingRequests = useMemo<FriendRequestItem[]>(
     () =>
-      state.users.filter(
-        (u) => u.id !== currentUser.id && !acceptedFriendIds.has(u.id)
-      ),
-    [state.users, acceptedFriendIds, currentUser.id]
+      state.friendships
+        .filter((f) => f.status === "pending" && f.direction === "incoming")
+        .map((f) => ({ friendship: f, user: usersById[f.friendId] }))
+        .filter((item): item is FriendRequestItem => Boolean(item.user)),
+    [state.friendships, usersById]
   );
 
+  const outgoingRequests = useMemo<FriendRequestItem[]>(
+    () =>
+      state.friendships
+        .filter((f) => f.status === "pending" && f.direction === "outgoing")
+        .map((f) => ({ friendship: f, user: usersById[f.friendId] }))
+        .filter((item): item is FriendRequestItem => Boolean(item.user)),
+    [state.friendships, usersById]
+  );
+
+  // H1, H3, C4 fix: deterministic IDs computed outside setState + awaited FK dependency + error reporting
   const upsertEntry = useCallback(
     (input: UpsertEntryInput): DailyEntry => {
       const now = new Date().toISOString();
       const uid = currentUser.id;
-      let saved: DailyEntry = {
-        id: `entry-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
-        userId: uid,
-        ...input,
-        createdAt: now,
-        updatedAt: now,
-      };
+      const snapshot = stateRef.current;
+
+      const existing = snapshot.entries.find(
+        (e) =>
+          e.userId === uid &&
+          e.gameId === input.gameId &&
+          e.date === input.date
+      );
+
+      const { previousDate, ...entryFields } = input;
+      const saved: DailyEntry = existing
+        ? {
+            ...existing,
+            ...entryFields,
+            updatedAt: now,
+          }
+        : {
+            id: `entry-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+            userId: uid,
+            ...entryFields,
+            createdAt: now,
+            updatedAt: now,
+          };
+
+      const sortOrder = snapshot.activeGameIds.includes(input.gameId)
+        ? snapshot.activeGameIds.indexOf(input.gameId)
+        : snapshot.activeGameIds.length;
 
       setState((prev) => {
-        const existingIdx = prev.entries.findIndex(
+        // If moving an entry from previousDate -> date, remove the old date row first (H3)
+        const filtered =
+          previousDate && previousDate !== input.date
+            ? prev.entries.filter(
+                (e) =>
+                  !(
+                    e.userId === uid &&
+                    e.gameId === input.gameId &&
+                    e.date === previousDate
+                  )
+              )
+            : prev.entries;
+
+        const existingIdx = filtered.findIndex(
           (e) =>
             e.userId === uid &&
             e.gameId === input.gameId &&
             e.date === input.date
         );
-        const nextEntries = [...prev.entries];
+        const nextEntries = [...filtered];
         if (existingIdx !== -1) {
-          const existing = nextEntries[existingIdx];
-          saved = {
-            ...existing,
-            ...input,
-            updatedAt: now,
-          };
           nextEntries[existingIdx] = saved;
         } else {
           nextEntries.push(saved);
@@ -417,9 +598,30 @@ export function DailydexProvider({ children }: { children: React.ReactNode }) {
 
       const supabase = getSupabaseClient();
       if (supabase && liveSessionRef.current) {
-        void syncUpsertEntry(supabase, saved);
-        void syncUserGame(supabase, uid, input.gameId, true);
-        void syncSkipGame(supabase, uid, input.gameId, input.date, false);
+        void (async () => {
+          // C4 fix: wait for newly created custom game to commit before inserting FK-dependent entry
+          const pendingGame = pendingGameCreationsRef.current.get(input.gameId);
+          if (pendingGame) {
+            const ok = await pendingGame;
+            if (!ok) return;
+          }
+
+          const [entryRes, gameRes, skipRes, delPrevRes] = await Promise.all([
+            syncUpsertEntry(supabase, saved),
+            syncUserGame(supabase, uid, input.gameId, true, sortOrder),
+            syncSkipGame(supabase, uid, input.gameId, input.date, false),
+            previousDate && previousDate !== input.date
+              ? syncDeleteEntry(supabase, uid, input.gameId, previousDate)
+              : Promise.resolve({ ok: true as const }),
+          ]);
+
+          const err =
+            (!entryRes.ok && entryRes.error) ||
+            (!gameRes.ok && gameRes.error) ||
+            (!skipRes.ok && skipRes.error) ||
+            (!delPrevRes.ok && "error" in delPrevRes && delPrevRes.error);
+          if (err) setSyncError(err);
+        })();
       }
 
       return saved;
@@ -427,37 +629,58 @@ export function DailydexProvider({ children }: { children: React.ReactNode }) {
     [currentUser.id]
   );
 
+  // H2 fix: read latest entry from stateRef instead of stale render closure
   const deleteEntry = useCallback(
     (entryId: string) => {
-      const target = state.entries.find((e) => e.id === entryId);
+      const target = stateRef.current.entries.find((e) => e.id === entryId);
       setState((prev) => ({
         ...prev,
         entries: prev.entries.filter((e) => e.id !== entryId),
       }));
       const supabase = getSupabaseClient();
       if (supabase && liveSessionRef.current && target) {
-        void syncDeleteEntry(
-          supabase,
-          currentUser.id,
-          target.gameId,
-          target.date
-        );
+        const pendingCreate = pendingGameCreationsRef.current.get(target.gameId);
+        void (async () => {
+          if (pendingCreate) {
+            await pendingCreate;
+          }
+          const res = await syncDeleteEntry(
+            supabase,
+            currentUser.id,
+            target.gameId,
+            target.date
+          );
+          if (!res.ok && res.error) setSyncError(res.error);
+        })();
       }
     },
-    [state.entries, currentUser.id]
+    [currentUser.id]
   );
 
-  const toggleActiveGame = useCallback(
-    (gameId: string, restoreIndex?: number) => {
-      const willBeActive = !state.activeGameIds.includes(gameId);
+  // H2 & L1 fix: explicit setGameActive avoids stale closures on Undo and writes sort_order
+  const setGameActive = useCallback(
+    (gameId: string, isActive: boolean, restoreIndex?: number) => {
+      const snapshot = stateRef.current;
+      let nextOrder = snapshot.activeGameIds.length;
+      if (isActive && typeof restoreIndex === "number") {
+        nextOrder = Math.max(
+          0,
+          Math.min(restoreIndex, snapshot.activeGameIds.length)
+        );
+      } else if (isActive && snapshot.activeGameIds.includes(gameId)) {
+        nextOrder = snapshot.activeGameIds.indexOf(gameId);
+      }
+
       setState((prev) => {
         const exists = prev.activeGameIds.includes(gameId);
-        if (exists) {
+        if (!isActive) {
+          if (!exists) return prev;
           return {
             ...prev,
             activeGameIds: prev.activeGameIds.filter((id) => id !== gameId),
           };
         }
+        if (exists) return prev;
         const next = [...prev.activeGameIds];
         if (
           typeof restoreIndex === "number" &&
@@ -473,12 +696,32 @@ export function DailydexProvider({ children }: { children: React.ReactNode }) {
           activeGameIds: next,
         };
       });
+
       const supabase = getSupabaseClient();
       if (supabase && liveSessionRef.current) {
-        void syncUserGame(supabase, currentUser.id, gameId, willBeActive);
+        void (async () => {
+          const pendingGame = pendingGameCreationsRef.current.get(gameId);
+          if (pendingGame) await pendingGame;
+          const res = await syncUserGame(
+            supabase,
+            currentUser.id,
+            gameId,
+            isActive,
+            nextOrder
+          );
+          if (!res.ok && res.error) setSyncError(res.error);
+        })();
       }
     },
-    [state.activeGameIds, currentUser.id]
+    [currentUser.id]
+  );
+
+  const toggleActiveGame = useCallback(
+    (gameId: string, restoreIndex?: number) => {
+      const currentlyActive = stateRef.current.activeGameIds.includes(gameId);
+      setGameActive(gameId, !currentlyActive, restoreIndex);
+    },
+    [setGameActive]
   );
 
   const skipGameForDate = useCallback(
@@ -496,7 +739,9 @@ export function DailydexProvider({ children }: { children: React.ReactNode }) {
       });
       const supabase = getSupabaseClient();
       if (supabase && liveSessionRef.current) {
-        void syncSkipGame(supabase, uid, gameId, date, true);
+        void syncSkipGame(supabase, uid, gameId, date, true).then((res) => {
+          if (!res.ok && res.error) setSyncError(res.error);
+        });
       }
     },
     [currentUser.id]
@@ -513,33 +758,57 @@ export function DailydexProvider({ children }: { children: React.ReactNode }) {
       }));
       const supabase = getSupabaseClient();
       if (supabase && liveSessionRef.current) {
-        void syncSkipGame(supabase, uid, gameId, date, false);
+        void syncSkipGame(supabase, uid, gameId, date, false).then((res) => {
+          if (!res.ok && res.error) setSyncError(res.error);
+        });
       }
     },
     [currentUser.id]
   );
 
+  // C4 & H4 fix: sanitize URL, register creation promise so upsertEntry awaits it
   const addCustomGame = useCallback(
-    (game: Omit<GameDefinition, "id" | "isCustom">): GameDefinition => {
+    (
+      game: Omit<GameDefinition, "id" | "isCustom" | "createdBy">
+    ): GameDefinition => {
       const slug = game.name
         .toLowerCase()
         .replace(/[^a-z0-9]+/g, "-")
         .replace(/^-|-$/g, "");
       const id = `custom-${slug || "game"}-${Date.now().toString(36).slice(-4)}`;
+      const uid = currentUser.id;
+      const sortOrder = stateRef.current.activeGameIds.length;
       const created: GameDefinition = {
         ...game,
+        url: sanitizeHttpUrl(game.url),
         id,
         isCustom: true,
+        createdBy: uid,
       };
       setState((prev) => ({
         ...prev,
         customGames: [...prev.customGames, created],
         activeGameIds: [...prev.activeGameIds, created.id],
       }));
+
       const supabase = getSupabaseClient();
       if (supabase && liveSessionRef.current) {
-        void syncCreateCustomGame(supabase, currentUser.id, created);
+        const promise = syncCreateCustomGame(
+          supabase,
+          uid,
+          created,
+          sortOrder
+        ).then((res) => {
+          pendingGameCreationsRef.current.delete(created.id);
+          if (!res.ok && res.error) {
+            setSyncError(res.error);
+            return false;
+          }
+          return true;
+        });
+        pendingGameCreationsRef.current.set(created.id, promise);
       }
+
       return created;
     },
     [currentUser.id]
@@ -556,58 +825,32 @@ export function DailydexProvider({ children }: { children: React.ReactNode }) {
       }));
       const supabase = getSupabaseClient();
       if (supabase && liveSessionRef.current) {
-        void syncDeleteCustomGame(supabase, currentUser.id, gameId);
+        const pendingCreate = pendingGameCreationsRef.current.get(gameId);
+        void (async () => {
+          if (pendingCreate) {
+            await pendingCreate;
+          }
+          const res = await syncDeleteCustomGame(
+            supabase,
+            currentUser.id,
+            gameId
+          );
+          if (!res.ok && res.error) setSyncError(res.error);
+        })();
       }
     },
     [currentUser.id]
   );
 
-  const addFriend = useCallback(
-    (userId: string) => {
-      setState((prev) => {
-        if (prev.friendships.some((f) => f.friendId === userId)) return prev;
-        return {
-          ...prev,
-          friendships: [
-            ...prev.friendships,
-            {
-              id: `fr-${Date.now()}`,
-              friendId: userId,
-              status: "accepted",
-              addedAt: new Date().toISOString(),
-            },
-          ],
-        };
-      });
-      const supabase = getSupabaseClient();
-      if (supabase && liveSessionRef.current) {
-        void syncAddFriendship(supabase, currentUser.id, userId);
-      }
-    },
-    [currentUser.id]
-  );
-
-  const removeFriend = useCallback(
-    (userId: string) => {
-      setState((prev) => ({
-        ...prev,
-        friendships: prev.friendships.filter((f) => f.friendId !== userId),
-      }));
-      const supabase = getSupabaseClient();
-      if (supabase && liveSessionRef.current) {
-        void syncRemoveFriendship(supabase, currentUser.id, userId);
-      }
-    },
-    [currentUser.id]
-  );
-
-  const addFriendByHandle = useCallback(
-    (rawHandle: string): { ok: boolean; message: string } => {
+  // C3, C5 & H8 fix: query Supabase directly by handle & send a proper pending friend request
+  const sendFriendRequestByHandle = useCallback(
+    async (rawHandle: string): Promise<{ ok: boolean; message: string }> => {
       const handle = rawHandle.trim().replace(/^@/, "").toLowerCase();
       if (!handle) {
         return { ok: false, message: "Enter a username handle." };
       }
-      if (!liveSessionRef.current) {
+      const supabase = getSupabaseClient();
+      if (!supabase || !liveSessionRef.current) {
         return {
           ok: false,
           message: "Sign in to sync your account before adding friends.",
@@ -617,31 +860,228 @@ export function DailydexProvider({ children }: { children: React.ReactNode }) {
         return { ok: false, message: "That's your own handle!" };
       }
 
-      const existingUser = state.users.find(
-        (u) => u.username.toLowerCase() === handle
+      const { profile, error } = await findProfileByHandle(
+        supabase,
+        handle,
+        currentUser.id
       );
-
-      if (existingUser) {
-        if (acceptedFriendIds.has(existingUser.id)) {
-          return {
-            ok: false,
-            message: `You're already friends with @${existingUser.username}.`,
-          };
-        }
-        addFriend(existingUser.id);
+      if (error) {
+        return { ok: false, message: error };
+      }
+      if (!profile) {
         return {
-          ok: true,
-          message: `Added ${existingUser.displayName} (@${existingUser.username})!`,
+          ok: false,
+          message: `No Dailydex user found with @${handle}.`,
         };
       }
 
+      const existing = stateRef.current.friendships.find(
+        (f) => f.friendId === profile.id
+      );
+      if (existing) {
+        if (existing.status === "accepted") {
+          return {
+            ok: false,
+            message: `You're already friends with @${profile.username}.`,
+          };
+        }
+        return {
+          ok: false,
+          message:
+            existing.direction === "incoming"
+              ? `@${profile.username} already sent you a request—accept it below!`
+              : `Friend request to @${profile.username} is already pending.`,
+        };
+      }
+
+      const res = await syncSendFriendRequest(
+        supabase,
+        currentUser.id,
+        profile.id
+      );
+      if (!res.ok) {
+        return {
+          ok: false,
+          message: res.error || "Could not send friend request.",
+        };
+      }
+
+      const newFriendship: Friendship = {
+        id: res.friendshipId ?? `fr-${Date.now()}`,
+        requesterId: currentUser.id,
+        addresseeId: profile.id,
+        friendId: profile.id,
+        direction: "outgoing",
+        status: "pending",
+        addedAt: new Date().toISOString(),
+      };
+
+      setState((prev) => ({
+        ...prev,
+        users: prev.users.some((u) => u.id === profile.id)
+          ? prev.users
+          : [...prev.users, profile],
+        friendships: [...prev.friendships, newFriendship],
+      }));
+
       return {
-        ok: false,
-        message: `No Dailydex user found with @${handle}.`,
+        ok: true,
+        message: `Friend request sent to ${profile.displayName} (@${profile.username})!`,
       };
     },
-    [acceptedFriendIds, addFriend, currentUser.username, state.users]
+    [currentUser.id, currentUser.username]
   );
+
+  // C3 & H8 fix: accept incoming friend request AND immediately load their entries/custom games
+  const acceptFriendRequest = useCallback(
+    async (
+      friendshipId: string,
+      friendId: string
+    ): Promise<{ ok: boolean; message: string }> => {
+      const supabase = getSupabaseClient();
+      if (!supabase || !liveSessionRef.current) {
+        return { ok: false, message: "Not connected to cloud sync." };
+      }
+
+      const res = await syncAcceptFriendRequest(
+        supabase,
+        friendshipId,
+        currentUser.id
+      );
+      if (!res.ok) {
+        return {
+          ok: false,
+          message: res.error || "Could not accept friend request.",
+        };
+      }
+
+      const friendData = await fetchFriendEntriesAndGames(supabase, friendId);
+
+      setState((prev) => ({
+        ...prev,
+        friendships: prev.friendships.map((f) =>
+          f.id === friendshipId ? { ...f, status: "accepted" } : f
+        ),
+        entries: [
+          ...prev.entries.filter((e) => e.userId !== friendId),
+          ...friendData.entries,
+        ],
+        friendCustomGames: [
+          ...prev.friendCustomGames.filter((g) => g.createdBy !== friendId),
+          ...friendData.games,
+        ],
+      }));
+
+      return { ok: true, message: "Friend request accepted!" };
+    },
+    [currentUser.id]
+  );
+
+  // H8 fix: remove friendship AND prune that friend's entries & custom games from state
+  const removeFriend = useCallback(
+    async (userId: string): Promise<{ ok: boolean; message: string }> => {
+      const supabase = getSupabaseClient();
+      if (supabase && liveSessionRef.current) {
+        const res = await syncRemoveFriendship(
+          supabase,
+          currentUser.id,
+          userId
+        );
+        if (!res.ok) {
+          return {
+            ok: false,
+            message: res.error || "Could not remove friend.",
+          };
+        }
+      }
+
+      setState((prev) => ({
+        ...prev,
+        friendships: prev.friendships.filter((f) => f.friendId !== userId),
+        entries: prev.entries.filter((e) => e.userId !== userId),
+        friendCustomGames: prev.friendCustomGames.filter(
+          (g) => g.createdBy !== userId
+        ),
+      }));
+
+      return { ok: true, message: "Removed connection." };
+    },
+    [currentUser.id]
+  );
+
+  // H9 fix: explicit 1-click migration of pre-signup local entries & custom games into Supabase cloud
+  const migrateLocalDataToCloud = useCallback(async (): Promise<{
+    ok: boolean;
+    message: string;
+  }> => {
+    const supabase = getSupabaseClient();
+    if (!supabase || !liveSessionRef.current) {
+      return { ok: false, message: "Sign in first to migrate local data." };
+    }
+
+    const uid = currentUser.id;
+    const localData = loadLocalState();
+    const localEntries = localData.entries.filter(
+      (e) => e.userId === LOCAL_USER_ID
+    );
+    const localCustomGames = localData.customGames;
+
+    for (let i = 0; i < localCustomGames.length; i++) {
+      const g: GameDefinition = {
+        ...localCustomGames[i],
+        createdBy: uid,
+      };
+      const res = await syncCreateCustomGame(supabase, uid, g, i);
+      if (!res.ok) {
+        return {
+          ok: false,
+          message: res.error || `Failed to migrate custom game ${g.name}.`,
+        };
+      }
+    }
+
+    for (const entry of localEntries) {
+      const migrated: DailyEntry = { ...entry, userId: uid };
+      const res = await syncUpsertEntry(supabase, migrated);
+      if (!res.ok) {
+        return {
+          ok: false,
+          message: res.error || "Failed to migrate some local entries.",
+        };
+      }
+      await syncUserGame(supabase, uid, entry.gameId, true);
+    }
+
+    // Clear migrated local bucket and refresh cloud workspace
+    try {
+      window.localStorage.setItem(
+        STORAGE_KEY,
+        JSON.stringify(createCleanState())
+      );
+    } catch {
+      // ignore
+    }
+    setLocalMigrationCount(0);
+
+    const { snapshot } = await fetchRemoteWorkspace(supabase, uid);
+    if (snapshot) {
+      setState((prev) => ({
+        ...prev,
+        users: snapshot.users.length ? snapshot.users : prev.users,
+        customGames: snapshot.customGames,
+        friendCustomGames: snapshot.friendCustomGames,
+        activeGameIds: snapshot.activeGameIds,
+        entries: snapshot.entries,
+        friendships: snapshot.friendships,
+        skippedGames: snapshot.skippedGames,
+      }));
+    }
+
+    return {
+      ok: true,
+      message: `Imported ${localEntries.length} local ${localEntries.length === 1 ? "score" : "scores"} to your cloud account!`,
+    };
+  }, [currentUser.id]);
 
   const updateProfile = useCallback(
     async (
@@ -713,7 +1153,7 @@ export function DailydexProvider({ children }: { children: React.ReactNode }) {
     async (
       email: string,
       password: string
-    ): Promise<{ ok: boolean; message: string }> => {
+    ): Promise<{ ok: boolean; signedIn?: boolean; message: string }> => {
       const supabase = getSupabaseClient();
       if (!supabase) {
         return {
@@ -730,7 +1170,7 @@ export function DailydexProvider({ children }: { children: React.ReactNode }) {
       if (data.user) {
         await hydrateCloudSession(data.user, true);
       }
-      return { ok: true, message: "Signed in and synced!" };
+      return { ok: true, signedIn: true, message: "Signed in and synced!" };
     },
     [hydrateCloudSession]
   );
@@ -740,7 +1180,7 @@ export function DailydexProvider({ children }: { children: React.ReactNode }) {
       email: string,
       password: string,
       displayName: string
-    ): Promise<{ ok: boolean; message: string }> => {
+    ): Promise<{ ok: boolean; signedIn?: boolean; message: string }> => {
       const supabase = getSupabaseClient();
       if (!supabase) {
         return {
@@ -760,10 +1200,15 @@ export function DailydexProvider({ children }: { children: React.ReactNode }) {
       if (error) return { ok: false, message: error.message };
       if (data.session && data.user) {
         await hydrateCloudSession(data.user, true);
-        return { ok: true, message: "Account created & signed in!" };
+        return {
+          ok: true,
+          signedIn: true,
+          message: "Account created & signed in!",
+        };
       }
       return {
         ok: true,
+        signedIn: false,
         message:
           "Account created! Check your email for a confirmation link (or disable Confirm Email in Supabase Auth for instant signup).",
       };
@@ -789,15 +1234,18 @@ export function DailydexProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   const signOut = useCallback(async () => {
-    const supabase = getSupabaseClient();
-    if (supabase) {
-      await supabase.auth.signOut();
-    }
+    // Invalidate any in-flight hydrateCloudSession immediately (H9)
+    hydrationSeqRef.current += 1;
     hydratedUserIdRef.current = null;
     liveSessionRef.current = false;
     setIsLiveSupabaseSession(false);
     setCloudUserEmail(null);
     setSyncError(null);
+    setLocalMigrationCount(0);
+    const supabase = getSupabaseClient();
+    if (supabase) {
+      await supabase.auth.signOut();
+    }
     setState(loadLocalState());
   }, []);
 
@@ -815,6 +1263,8 @@ export function DailydexProvider({ children }: { children: React.ReactNode }) {
     }
   }, []);
 
+  const dismissSyncError = useCallback(() => setSyncError(null), []);
+
   const value = useMemo<DailydexContextValue>(
     () => ({
       ready,
@@ -823,30 +1273,35 @@ export function DailydexProvider({ children }: { children: React.ReactNode }) {
       isLiveSupabaseSession,
       cloudUserEmail,
       syncError,
+      dismissSyncError,
+      localMigrationCount,
+      migrateLocalDataToCloud,
       currentUser,
-      allUsers: state.users,
       customGames: state.customGames,
       allGames,
       gamesById,
+      allDisplayGamesById,
       activeGameIds: state.activeGameIds,
       activeGames,
       entries: state.entries,
       myEntries,
       skippedGames: mySkippedGames,
       friends,
-      discoverableUsers,
+      incomingRequests,
+      outgoingRequests,
       spoilerShield: state.spoilerShield,
       setSpoilerShield,
       upsertEntry,
       deleteEntry,
       toggleActiveGame,
+      setGameActive,
       skipGameForDate,
       unskipGameForDate,
       addCustomGame,
       deleteCustomGame,
-      addFriend,
+      sendFriendRequestByHandle,
+      acceptFriendRequest,
       removeFriend,
-      addFriendByHandle,
       updateProfile,
       signInWithSupabasePassword,
       signUpWithSupabasePassword,
@@ -860,30 +1315,35 @@ export function DailydexProvider({ children }: { children: React.ReactNode }) {
       isLiveSupabaseSession,
       cloudUserEmail,
       syncError,
+      dismissSyncError,
+      localMigrationCount,
+      migrateLocalDataToCloud,
       currentUser,
-      state.users,
       state.customGames,
       allGames,
       gamesById,
+      allDisplayGamesById,
       state.activeGameIds,
       activeGames,
       state.entries,
       myEntries,
       mySkippedGames,
       friends,
-      discoverableUsers,
+      incomingRequests,
+      outgoingRequests,
       state.spoilerShield,
       setSpoilerShield,
       upsertEntry,
       deleteEntry,
       toggleActiveGame,
+      setGameActive,
       skipGameForDate,
       unskipGameForDate,
       addCustomGame,
       deleteCustomGame,
-      addFriend,
+      sendFriendRequestByHandle,
+      acceptFriendRequest,
       removeFriend,
-      addFriendByHandle,
       updateProfile,
       signInWithSupabasePassword,
       signUpWithSupabasePassword,

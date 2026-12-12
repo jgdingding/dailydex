@@ -1,4 +1,5 @@
 import type { GameCategory, ScoringKind } from "@/types/dailydex";
+import { sanitizeHttpUrl } from "@/lib/utils/url";
 
 export interface ImportedGameMetadata {
   name: string;
@@ -18,7 +19,19 @@ export interface ImportedGameMetadata {
   imageUrl?: string;
 }
 
-function decodeHtmlEntities(input: string): string {
+function safeFromCodePoint(codePoint: number): string {
+  if (
+    !Number.isInteger(codePoint) ||
+    codePoint < 0 ||
+    codePoint > 0x10ffff ||
+    (codePoint >= 0xd800 && codePoint <= 0xdfff)
+  ) {
+    return "";
+  }
+  return String.fromCodePoint(codePoint);
+}
+
+export function decodeHtmlEntities(input: string): string {
   return input
     .replace(/&amp;/g, "&")
     .replace(/&quot;/g, '"')
@@ -26,13 +39,18 @@ function decodeHtmlEntities(input: string): string {
     .replace(/&lt;/g, "<")
     .replace(/&gt;/g, ">")
     .replace(/&nbsp;/g, " ")
-    .replace(/&#(\d+);/g, (_m, dec) => String.fromCharCode(Number(dec)))
+    .replace(/&#x([0-9a-f]+);/gi, (_m, hex) =>
+      safeFromCodePoint(parseInt(hex, 16))
+    )
+    .replace(/&#(\d+);/g, (_m, dec) => safeFromCodePoint(Number(dec)))
     .trim();
 }
 
 export function cleanPlayableUrl(rawUrl: string): string {
+  const safe = sanitizeHttpUrl(rawUrl);
+  if (!safe) return "";
   try {
-    const parsed = new URL(rawUrl);
+    const parsed = new URL(safe);
     for (const key of Array.from(parsed.searchParams.keys())) {
       const lower = key.toLowerCase();
       if (
@@ -49,7 +67,7 @@ export function cleanPlayableUrl(rawUrl: string): string {
       ? cleaned.slice(0, -1)
       : cleaned;
   } catch {
-    return rawUrl.trim();
+    return "";
   }
 }
 
@@ -60,14 +78,18 @@ function mapCategoryFromText(text: string): {
 } {
   const lower = text.toLowerCase();
   if (
-    /geo|map|country|countries|city|transit|subway|world|flag|travel/.test(lower)
+    /geo|map|country|countries|city|transit|subway|world|flag|travel/.test(
+      lower
+    )
   ) {
     return { category: "geography", icon: "🌍", accentColor: "#0ea5e9" };
   }
   if (/word|anagram|crossword|cryptic|letter|spelling|vocab/.test(lower)) {
     return { category: "word", icon: "🔤", accentColor: "#9333ea" };
   }
-  if (/trivia|quiz|survey|answer|history|movie|film|music|song|sport/.test(lower)) {
+  if (
+    /trivia|quiz|survey|answer|history|movie|film|music|song|sport/.test(lower)
+  ) {
     const icon = /movie|film/.test(lower)
       ? "🎬"
       : /music|song/.test(lower)
@@ -138,10 +160,11 @@ export function extractGameMetadataFromHtml(
   html: string,
   sourceUrl: string
 ): ImportedGameMetadata {
+  const cleanSourceUrl = cleanPlayableUrl(sourceUrl);
   const fromListdle = /(?:^|\.)listdle\.com$/i.test(
     (() => {
       try {
-        return new URL(sourceUrl).hostname;
+        return new URL(cleanSourceUrl || sourceUrl).hostname;
       } catch {
         return "";
       }
@@ -159,7 +182,8 @@ export function extractGameMetadataFromHtml(
 
   const ogTitle = extractMetaContent(html, "og:title");
   const ogDesc = extractMetaContent(html, "og:description");
-  const ogImage = extractMetaContent(html, "og:image");
+  const ogImageRaw = extractMetaContent(html, "og:image");
+  const ogImage = sanitizeHttpUrl(ogImageRaw);
   const metaDesc = extractMetaContent(html, "description");
   const titleMatch = html.match(/<title[^>]*>([\s\S]*?)<\/title>/i);
   const rawTitle = titleMatch?.[1] ? decodeHtmlEntities(titleMatch[1]) : "";
@@ -171,12 +195,18 @@ export function extractGameMetadataFromHtml(
     const candidate = ogTitle || rawTitle;
     name = candidate
       .replace(/\s*\|\s*Listdle\s*$/i, "")
-      .replace(/\s*[-–—:|]\s*(?:Daily|The\s+Daily|Free\s+Daily|Play\s+Online).*$/i, "")
+      .replace(
+        /\s*[-–—:|]\s*(?:Daily|The\s+Daily|Free\s+Daily|Play\s+Online).*$/i,
+        ""
+      )
       .trim();
   }
   if (!name) {
     try {
-      const host = new URL(sourceUrl).hostname.replace(/^www\./, "");
+      const host = new URL(cleanSourceUrl || sourceUrl).hostname.replace(
+        /^www\./,
+        ""
+      );
       const core = host.split(".")[0] ?? "Daily Game";
       name = core.charAt(0).toUpperCase() + core.slice(1);
     } catch {
@@ -184,22 +214,32 @@ export function extractGameMetadataFromHtml(
     }
   }
 
-  // 2. Playable URL (prefer JSON-LD app.url on Listdle so Play goes directly to the game!)
-  let playableUrl = sourceUrl;
-  if (typeof appSchema?.url === "string" && /^https?:\/\//i.test(appSchema.url)) {
-    playableUrl = cleanPlayableUrl(appSchema.url);
-  } else {
-    playableUrl = cleanPlayableUrl(sourceUrl);
+  // 2. Playable URL (strictly validated HTTP(S), preferring JSON-LD app.url on Listdle)
+  let playableUrl = cleanSourceUrl;
+  if (typeof appSchema?.url === "string") {
+    const sanitizedAppUrl = cleanPlayableUrl(appSchema.url);
+    if (sanitizedAppUrl) {
+      playableUrl = sanitizedAppUrl;
+    }
   }
 
-  // 3. Description
+  // 3. Description (safe hostname fallback — never throws on invalid URL)
+  let fallbackHost = "web";
+  try {
+    if (playableUrl) {
+      fallbackHost = new URL(playableUrl).hostname.replace(/^www\./, "");
+    }
+  } catch {
+    fallbackHost = "web";
+  }
+
   const description =
     (typeof appSchema?.description === "string"
       ? decodeHtmlEntities(appSchema.description)
       : "") ||
     ogDesc ||
     metaDesc ||
-    `Imported from ${new URL(playableUrl).hostname.replace(/^www\./, "")}.`;
+    `Imported from ${fallbackHost}.`;
 
   // 4. Publisher / Creator
   let publisher: string | undefined;
@@ -211,7 +251,7 @@ export function extractGameMetadataFromHtml(
     }
   }
 
-  // 5. Category from BreadcrumbList (Listdle puts `/category/trivia/` in position 2!) or title/desc
+  // 5. Category from BreadcrumbList or title/description
   let categoryHint = "";
   if (breadcrumbSchema && Array.isArray(breadcrumbSchema.itemListElement)) {
     const crumbs = breadcrumbSchema.itemListElement as Array<{
@@ -230,7 +270,7 @@ export function extractGameMetadataFromHtml(
     `${categoryHint} ${ogTitle ?? ""} ${description}`
   );
 
-  // 6. Infer sensible scoring defaults
+  // 6. Scoring defaults
   const guessGame = /\b(guess|tries|attempts|frames|chances)\b/i.test(
     `${ogTitle ?? ""} ${description}`
   );
@@ -243,7 +283,7 @@ export function extractGameMetadataFromHtml(
     name,
     shortName: name.slice(0, 14),
     url: playableUrl,
-    sourceUrl: cleanPlayableUrl(sourceUrl),
+    sourceUrl: cleanSourceUrl,
     description,
     category: mapped.category,
     icon: mapped.icon,
@@ -254,6 +294,6 @@ export function extractGameMetadataFromHtml(
     lowerIsBetter,
     hasWinLoss,
     fromListdle,
-    imageUrl: ogImage ?? undefined,
+    imageUrl: ogImage || undefined,
   };
 }

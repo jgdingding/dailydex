@@ -1,5 +1,5 @@
 // Dailydex Service Worker — enables PWA installability & Android Web Share Target
-const CACHE_NAME = "dailydex-static-v1";
+const CACHE_NAME = "dailydex-static-v2";
 const STATIC_ASSETS = [
   "/icons/icon-192.png",
   "/icons/icon-512.png",
@@ -31,7 +31,7 @@ self.addEventListener("activate", (event) => {
   );
 });
 
-// Network-first strategy: keeps app & /share always fresh while satisfying PWA fetch handler checks
+// Network-first strategy that always resolves to a valid Response (H6 fix)
 self.addEventListener("fetch", (event) => {
   const { request } = event;
   if (request.method !== "GET") return;
@@ -39,16 +39,28 @@ self.addEventListener("fetch", (event) => {
   const url = new URL(request.url);
   if (url.origin !== self.location.origin) return;
 
-  // Serve cached icons fast if offline
   if (url.pathname.startsWith("/icons/")) {
     event.respondWith(
-      caches.match(request).then((cached) => cached || fetch(request))
+      caches.match(request).then(
+        (cached) =>
+          cached ||
+          fetch(request).catch(
+            () => new Response("", { status: 404, statusText: "Not Found" })
+          )
+      )
     );
     return;
   }
 
-  // All page/data requests go straight to network with graceful cache fallback
   event.respondWith(
-    fetch(request).catch(() => caches.match(request))
+    fetch(request).catch(async () => {
+      const cached = await caches.match(request);
+      if (cached) return cached;
+      return new Response("Offline — please reconnect to load Dailydex.", {
+        status: 503,
+        statusText: "Service Unavailable",
+        headers: { "Content-Type": "text/plain; charset=utf-8" },
+      });
+    })
   );
 });

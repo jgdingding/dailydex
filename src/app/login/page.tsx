@@ -51,7 +51,7 @@ export default function LoginPage() {
         ? await signUpWithSupabasePassword(email.trim(), password, fullName)
         : await signInWithSupabasePassword(email.trim(), password);
       setStatusMsg({ ok: res.ok, text: res.message });
-      if (res.ok && (!isSignUp || res.message.includes("signed in"))) {
+      if (res.ok && res.signedIn) {
         router.push("/");
       }
     } finally {

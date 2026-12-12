@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import {
   ArrowLeft,
@@ -46,6 +46,15 @@ export default function MeProfilePage() {
     text: string;
   } | null>(null);
   const [copiedHandle, setCopiedHandle] = useState(false);
+  const saveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const copyTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (saveTimerRef.current) clearTimeout(saveTimerRef.current);
+      if (copyTimerRef.current) clearTimeout(copyTimerRef.current);
+    };
+  }, []);
 
   // Sync form fields only when the underlying profile values actually change
   useEffect(() => {
@@ -84,7 +93,8 @@ export default function MeProfilePage() {
       });
       if (res.ok) {
         setSaveFeedback({ ok: true, text: "Saved!" });
-        setTimeout(() => setSaveFeedback(null), 2200);
+        if (saveTimerRef.current) clearTimeout(saveTimerRef.current);
+        saveTimerRef.current = setTimeout(() => setSaveFeedback(null), 2200);
       } else {
         setSaveFeedback({
           ok: false,
@@ -100,7 +110,8 @@ export default function MeProfilePage() {
     try {
       await navigator.clipboard.writeText(`@${currentUser.username}`);
       setCopiedHandle(true);
-      setTimeout(() => setCopiedHandle(false), 1600);
+      if (copyTimerRef.current) clearTimeout(copyTimerRef.current);
+      copyTimerRef.current = setTimeout(() => setCopiedHandle(false), 1600);
     } catch {
       // ignore
     }

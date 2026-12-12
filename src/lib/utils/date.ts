@@ -5,6 +5,44 @@ export function toLocalDateKey(date: Date = new Date()): string {
   return `${year}-${month}-${day}`;
 }
 
+export function buildValidDateKey(
+  year: number,
+  month: number,
+  day: number
+): string | null {
+  if (
+    !Number.isInteger(year) ||
+    !Number.isInteger(month) ||
+    !Number.isInteger(day) ||
+    year < 2000 ||
+    year > 2100 ||
+    month < 1 ||
+    month > 12 ||
+    day < 1 ||
+    day > 31
+  ) {
+    return null;
+  }
+  const dt = new Date(year, month - 1, day);
+  if (
+    dt.getFullYear() !== year ||
+    dt.getMonth() !== month - 1 ||
+    dt.getDate() !== day
+  ) {
+    return null;
+  }
+  return `${year}-${String(month).padStart(2, "0")}-${String(day).padStart(2, "0")}`;
+}
+
+export function isValidDateKey(dateKey: string): boolean {
+  const match = dateKey.match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  if (!match) return false;
+  return (
+    buildValidDateKey(Number(match[1]), Number(match[2]), Number(match[3])) !==
+    null
+  );
+}
+
 export function addDays(dateKey: string, delta: number): string {
   const [y, m, d] = dateKey.split("-").map(Number);
   const dt = new Date(y, m - 1, d);
@@ -13,6 +51,7 @@ export function addDays(dateKey: string, delta: number): string {
 }
 
 export function formatReadableDate(dateKey: string): string {
+  if (!isValidDateKey(dateKey)) return dateKey;
   const [y, m, d] = dateKey.split("-").map(Number);
   const dt = new Date(y, m - 1, d);
   return dt.toLocaleDateString("en-US", {
@@ -24,6 +63,7 @@ export function formatReadableDate(dateKey: string): string {
 }
 
 export function formatShortDate(dateKey: string): string {
+  if (!isValidDateKey(dateKey)) return dateKey;
   const [y, m, d] = dateKey.split("-").map(Number);
   const dt = new Date(y, m - 1, d);
   return dt.toLocaleDateString("en-US", {
@@ -59,85 +99,92 @@ const MONTHS: Record<string, number> = {
   december: 12,
 };
 
+const MONTH_NAME_ALT =
+  "january|february|march|april|may|june|july|august|september|october|november|december|sept|jan|feb|mar|apr|jun|jul|aug|sep|oct|nov|dec";
+
 /**
- * Extracts a YYYY-MM-DD date from free-form game share text.
+ * Extracts a validated YYYY-MM-DD date from free-form game share text.
  * Supports ISO (2026-12-08), US slash (12/08/2026), "December 8 2026",
- * "8 December, 2026", and "December 8" (inferring year from referenceDate).
+ * "8 December, 2026", "December 8" (with Dec<->Jan rollover), and /YYMMDD URL slugs.
  */
 export function extractDateFromText(
   text: string,
   referenceDate: Date = new Date()
 ): string | null {
   // 1. ISO date: 2026-12-08
-  const isoMatch = text.match(/\b(20\d{2})-(\d{2})-(\d{2})\b/);
-  if (isoMatch) {
-    return `${isoMatch[1]}-${isoMatch[2]}-${isoMatch[3]}`;
+  for (const m of text.matchAll(/\b(20\d{2})-(\d{2})-(\d{2})\b/g)) {
+    const valid = buildValidDateKey(Number(m[1]), Number(m[2]), Number(m[3]));
+    if (valid) return valid;
   }
 
-  // 2. MM/DD/YYYY (e.g. Routle: 12/08/2026)
-  const slashMatch = text.match(/\b(\d{1,2})\/(\d{1,2})\/(20\d{2})\b/);
-  if (slashMatch) {
-    const first = Number(slashMatch[1]);
-    const second = Number(slashMatch[2]);
-    const year = Number(slashMatch[3]);
-    // Assume US MM/DD/YYYY unless first > 12
+  // 2. MM/DD/YYYY (or DD/MM/YYYY if first > 12)
+  for (const m of text.matchAll(/\b(\d{1,2})\/(\d{1,2})\/(20\d{2})\b/g)) {
+    const first = Number(m[1]);
+    const second = Number(m[2]);
+    const year = Number(m[3]);
     const month = first > 12 ? second : first;
     const day = first > 12 ? first : second;
-    if (month >= 1 && month <= 12 && day >= 1 && day <= 31) {
-      return `${year}-${String(month).padStart(2, "0")}-${String(day).padStart(2, "0")}`;
-    }
+    const valid = buildValidDateKey(year, month, day);
+    if (valid) return valid;
   }
 
-  // 3. "8 December, 2026" or "8 Dec 2026" (e.g. Minute Cryptic)
-  const dmyMatch = text.match(
-    /\b(\d{1,2})\s+([A-Za-z]+),?\s+(20\d{2})\b/
+  // 3. "8 December, 2026" or "8 Dec 2026"
+  const dmyRe = new RegExp(
+    `\\b(\\d{1,2})\\s+(${MONTH_NAME_ALT})\\.?,?\\s+(20\\d{2})\\b`,
+    "gi"
   );
-  if (dmyMatch) {
-    const day = Number(dmyMatch[1]);
-    const month = MONTHS[dmyMatch[2].toLowerCase()];
-    const year = Number(dmyMatch[3]);
-    if (month && day >= 1 && day <= 31) {
-      return `${year}-${String(month).padStart(2, "0")}-${String(day).padStart(2, "0")}`;
-    }
+  for (const m of text.matchAll(dmyRe)) {
+    const day = Number(m[1]);
+    const month = MONTHS[m[2].toLowerCase()];
+    const year = Number(m[3]);
+    const valid = buildValidDateKey(year, month, day);
+    if (valid) return valid;
   }
 
-  // 4. "December 8, 2026" or "December 8 2026" (e.g. DailyOrbs)
-  const mdyYearMatch = text.match(
-    /\b([A-Za-z]+)\s+(\d{1,2})(?:st|nd|rd|th)?,?\s+(20\d{2})\b/
+  // 4. "December 8, 2026" or "December 8 2026"
+  const mdyYearRe = new RegExp(
+    `\\b(${MONTH_NAME_ALT})\\.?\\s+(\\d{1,2})(?:st|nd|rd|th)?,?\\s+(20\\d{2})\\b`,
+    "gi"
   );
-  if (mdyYearMatch) {
-    const month = MONTHS[mdyYearMatch[1].toLowerCase()];
-    const day = Number(mdyYearMatch[2]);
-    const year = Number(mdyYearMatch[3]);
-    if (month && day >= 1 && day <= 31) {
-      return `${year}-${String(month).padStart(2, "0")}-${String(day).padStart(2, "0")}`;
-    }
+  for (const m of text.matchAll(mdyYearRe)) {
+    const month = MONTHS[m[1].toLowerCase()];
+    const day = Number(m[2]);
+    const year = Number(m[3]);
+    const valid = buildValidDateKey(year, month, day);
+    if (valid) return valid;
   }
 
-  // 5. "December 8" (no year, e.g. MapTap, Seedle)
-  const mdyMatch = text.match(
-    /\b([A-Za-z]+)\s+(\d{1,2})(?:st|nd|rd|th)?\b/
+  // 5. "December 8" (no year, e.g. MapTap, Seedle — explicit month names only)
+  const mdyRe = new RegExp(
+    `\\b(${MONTH_NAME_ALT})\\.?\\s+(\\d{1,2})(?:st|nd|rd|th)?\\b`,
+    "gi"
   );
-  if (mdyMatch) {
-    const month = MONTHS[mdyMatch[1].toLowerCase()];
-    const day = Number(mdyMatch[2]);
-    if (month && day >= 1 && day <= 31) {
-      let year = referenceDate.getFullYear();
-      const candidate = new Date(year, month - 1, day);
-      // If candidate is more than 30 days in the future, it's probably last year
-      const diffDays =
-        (candidate.getTime() - referenceDate.getTime()) / (1000 * 60 * 60 * 24);
-      if (diffDays > 30) {
-        year -= 1;
-      }
-      return `${year}-${String(month).padStart(2, "0")}-${String(day).padStart(2, "0")}`;
+  for (const m of text.matchAll(mdyRe)) {
+    const month = MONTHS[m[1].toLowerCase()];
+    const day = Number(m[2]);
+    let year = referenceDate.getFullYear();
+    const candidate = new Date(year, month - 1, day);
+    const diffDays =
+      (candidate.getTime() - referenceDate.getTime()) / (1000 * 60 * 60 * 24);
+    if (diffDays > 30) {
+      year -= 1;
+    } else if (diffDays < -330) {
+      year += 1;
     }
+    const valid = buildValidDateKey(year, month, day);
+    if (valid) return valid;
   }
 
   // 6. Compact YYMMDD URL slug (e.g. https://seedle.io/261204)
-  const yymmddMatch = text.match(/\/(2[0-9])(0[1-9]|1[0-2])(0[1-9]|[12]\d|3[01])(?:\b|[/?#])/);
-  if (yymmddMatch) {
-    return `20${yymmddMatch[1]}-${yymmddMatch[2]}-${yymmddMatch[3]}`;
+  for (const m of text.matchAll(
+    /\/(2[0-9])(0[1-9]|1[0-2])(0[1-9]|[12]\d|3[01])(?:\b|[/?#])/g
+  )) {
+    const valid = buildValidDateKey(
+      Number(`20${m[1]}`),
+      Number(m[2]),
+      Number(m[3])
+    );
+    if (valid) return valid;
   }
 
   return null;

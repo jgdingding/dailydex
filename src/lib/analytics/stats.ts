@@ -63,12 +63,20 @@ export function computeGameStats(
     .sort((a, b) => a.date.localeCompare(b.date));
 
   const plays = gameEntries.length;
-  const wins = gameEntries.filter((e) => e.outcome !== "lost").length;
+  const wins = game.hasWinLoss
+    ? gameEntries.filter((e) => e.outcome === "won").length
+    : gameEntries.filter((e) => e.outcome !== "lost").length;
   const winRate = plays > 0 ? Math.round((wins / plays) * 100) : 0;
 
   const streaks = computeOverallStreak(gameEntries, todayKey);
 
   const numericScores = gameEntries
+    .map((e) => e.scoreValue)
+    .filter((v): v is number => v !== null && !Number.isNaN(v));
+
+  // Exclude lost attempts from personal best so a lost 0 never crowns bestScore
+  const eligibleBestScores = gameEntries
+    .filter((e) => e.outcome !== "lost")
     .map((e) => e.scoreValue)
     .filter((v): v is number => v !== null && !Number.isNaN(v));
 
@@ -82,10 +90,10 @@ export function computeGameStats(
       : null;
 
   const bestScore =
-    numericScores.length > 0
+    eligibleBestScores.length > 0
       ? game.lowerIsBetter
-        ? Math.min(...numericScores)
-        : Math.max(...numericScores)
+        ? Math.min(...eligibleBestScores)
+        : Math.max(...eligibleBestScores)
       : null;
 
   const normScores = gameEntries

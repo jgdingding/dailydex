@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { extractFallbackGuess, parseGameShareText } from "@/lib/parsers";
 import { buildDailyDigest } from "@/lib/digest/format";
+import { computeGameStats } from "@/lib/analytics/stats";
+import { extractDateFromText, isValidDateKey } from "@/lib/utils/date";
 import { BUILT_IN_GAMES } from "@/lib/games/catalog";
 import type { DailyEntry, GameDefinition } from "@/types/dailydex";
 
@@ -244,6 +246,100 @@ https://seedle.io/261204?s=ODY6ODY6Njo1ZGJkMWYwNzp2MjozNw%3D%3D`;
     const fallback = extractFallbackGuess(plainNote, REF_DATE);
     expect(fallback.guessedTitle).toBeTruthy();
   });
+
+  it("handles audit edge cases: US dates, DailyOrbs non-orbs, duration boundary, and multi-game hosts", () => {
+    // M2: US date 12/08/2026 must NOT be misparsed as fraction 12/8
+    const customDateOnly = parseGameShareText(
+      `Transitdle\n12/08/2026\nScore: 850\nhttps://transitdle.example`,
+      REF_DATE
+    );
+    expect(customDateOnly).not.toBeNull();
+    expect(customDateOnly!.scoreValue).toBe(850);
+    expect(customDateOnly!.scoreDisplay).toBe("850 pts");
+
+    // M2: "4 steps" must NOT match duration "4s"
+    const stepGame = parseGameShareText(
+      `Stepdle #42\n4 steps\nScore: 90\nhttps://stepdle.example`,
+      REF_DATE
+    );
+    expect(stepGame).not.toBeNull();
+    expect(stepGame!.scoreValue).toBe(90);
+
+    // M2: DailyOrbs counts only orb emojis, ignoring trophy & hearts
+    const orbs = parseGameShareText(
+      `DailyOrbs December 8 2026\nhttps://DailyOrbs.com/2026-12-08\n🟠🟠🟠🟢🟢🟢🏆❤️🎉`,
+      REF_DATE
+    );
+    expect(orbs?.scoreValue).toBe(6);
+    expect(orbs?.outcome).toBe("won");
+
+    // M1: Shared-domain host (routle.city/cta) must NOT misattribute to SF Muni
+    const routleChicago = parseGameShareText(
+      `Routle - Chicago L\n12/08/2026\n🟩 ⬛ ⬛ ⬛ ⬛\nhttps://www.routle.city/cta`,
+      REF_DATE,
+      BUILT_IN_GAMES
+    );
+    expect(routleChicago).not.toBeNull();
+    expect(routleChicago!.gameId).not.toBe("routle-sf-muni");
+    expect(routleChicago!.gameId).not.toBe("routle-nyc-subway");
+  });
+});
+
+describe("Date Extraction & Validation Regression Tests", () => {
+  it("rejects impossible calendar dates and handles Dec-Jan rollover + preceding numbers", () => {
+    expect(isValidDateKey("2026-02-31")).toBe(false);
+    expect(isValidDateKey("2026-02-28")).toBe(true);
+    expect(extractDateFromText("2026-02-31", REF_DATE)).toBeNull();
+
+    // "Puzzle 4\nDecember 8" should extract Dec 8, not Dec 4
+    expect(extractDateFromText("Puzzle 4\nDecember 8", REF_DATE)).toBe(
+      "2026-12-08"
+    );
+
+    // On Jan 1, 2027, "December 30" without a year should resolve to 2026-12-30
+    const jan1 = new Date(2027, 0, 1);
+    expect(extractDateFromText("MapTap December 30", jan1)).toBe("2026-12-30");
+  });
+});
+
+describe("Stats Analytics Regression Tests", () => {
+  it("excludes lost entries from bestScore and counts won games accurately", () => {
+    const wordle = BUILT_IN_GAMES.find((g) => g.id === "nyt-wordle")!;
+    const entries: DailyEntry[] = [
+      {
+        id: "w1",
+        userId: "u1",
+        gameId: "nyt-wordle",
+        date: "2026-12-07",
+        outcome: "lost",
+        scoreValue: 0,
+        scoreMax: 6,
+        scoreDisplay: "X/6",
+        normalizedScore: 10,
+        source: "paste",
+        createdAt: "2026-12-07T08:00:00Z",
+        updatedAt: "2026-12-07T08:00:00Z",
+      },
+      {
+        id: "w2",
+        userId: "u1",
+        gameId: "nyt-wordle",
+        date: "2026-12-08",
+        outcome: "won",
+        scoreValue: 3,
+        scoreMax: 6,
+        scoreDisplay: "3/6",
+        normalizedScore: 74,
+        source: "paste",
+        createdAt: "2026-12-08T08:00:00Z",
+        updatedAt: "2026-12-08T08:00:00Z",
+      },
+    ];
+
+    const stats = computeGameStats(entries, wordle, "2026-12-08");
+    expect(stats.bestScore).toBe(3);
+    expect(stats.winRate).toBe(50);
+  });
 });
 
 describe("Unified Daily Digest Formatter", () => {
@@ -310,5 +406,16 @@ describe("Unified Daily Digest Formatter", () => {
     expect(digest).toContain("Spoiler-safe recap");
     expect(digest).not.toContain("🟩");
     expect(digest).not.toContain("https://");
+  });
+
+  it("uses date-aware copy when no games are logged for a past date", () => {
+    const emptyDigest = buildDailyDigest([], gamesById, 5, 0, {
+      format: "compact",
+      includeLinks: true,
+      includeStreak: true,
+      includeUnplayedCount: true,
+      date: "2026-12-01",
+    });
+    expect(emptyDigest).toContain("No games logged for Dec 1.");
   });
 });

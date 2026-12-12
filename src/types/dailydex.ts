@@ -39,6 +39,7 @@ export interface GameDefinition {
   rankOptions?: string[];
   description: string;
   isCustom?: boolean;
+  createdBy?: string;
 }
 
 export interface DailyEntry {
@@ -74,7 +75,10 @@ export interface UserProfile {
 
 export interface Friendship {
   id: string;
+  requesterId: string;
+  addresseeId: string;
   friendId: string;
+  direction: "incoming" | "outgoing";
   status: "accepted" | "pending";
   addedAt: string;
 }

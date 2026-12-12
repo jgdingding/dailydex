@@ -751,6 +751,70 @@ export const CATEGORY_META: Record<
   },
 };
 
+export function getSamplePastesForDate(
+  dateKey: string
+): Array<{ label: string; gameId: string; text: string }> {
+  const [y, m, d] = dateKey.split("-").map(Number);
+  const dt = new Date(y, (m || 1) - 1, d || 1);
+  const monthName = dt.toLocaleDateString("en-US", { month: "long" });
+  const weekday = dt.toLocaleDateString("en-US", { weekday: "long" });
+  const mmddyyyy = `${String(m).padStart(2, "0")}/${String(d).padStart(2, "0")}/${y}`;
+  const yymmdd = `${String(y).slice(-2)}${String(m).padStart(2, "0")}${String(d).padStart(2, "0")}`;
+
+  return [
+    {
+      label: "Routle SF Muni",
+      gameId: "routle-sf-muni",
+      text: `Routle - SF Muni\n${mmddyyyy}\n🟩 ⬛ ⬛ ⬛ ⬛\n\nhttps://www.routle.city/muni`,
+    },
+    {
+      label: "Routle NYC Subway",
+      gameId: "routle-nyc-subway",
+      text: `Routle - New York Subway\n${mmddyyyy}\n🟩 ⬛ ⬛ ⬛ ⬛\n\nhttps://www.routle.city/mta`,
+    },
+    {
+      label: "MapTap",
+      gameId: "maptap",
+      text: `www.maptap.gg ${monthName} ${d}\n90👑 98🔥 63🫢 87🎓 41😶\nFinal score: 698`,
+    },
+    {
+      label: "Perceptle",
+      gameId: "perceptle",
+      text: `Perceptle #144 - B (71)\n🔢 99  🎯 58  📐 97  🥁 1  ✂️ 100\nhttps://perceptle.com`,
+    },
+    {
+      label: "DailyOrbs",
+      gameId: "dailyorbs",
+      text: `DailyOrbs ${monthName} ${d} ${y}\nhttps://DailyOrbs.com/${dateKey}?utm_source=share\n🟠🟠🟠🟢🟢🟢🏆🔵🟣`,
+    },
+    {
+      label: "More/Less",
+      gameId: "more-less",
+      text: `More/Less #467 — 21/25\n\n🟩🟩🟩🟩🟩 Google Searches\n🟩🟩🟩🟩🟥 Spotify Streams\n🟩🟩🟩🟩🟩 Movie Ratings\n🟥🟩🟥🟩🟩 Prices\n🟩🟩🟩🟩🟥 Trivia\n\nPlay Today's Game: https://less.gg/moreless`,
+    },
+    {
+      label: "Krillion",
+      gameId: "krillion",
+      text: `Krillion #147 🦐\n365\n\n🦑🫧🐟🏮🦑🦑🦑`,
+    },
+    {
+      label: "Minute Cryptic",
+      gameId: "minute-cryptic",
+      text: `Minute Cryptic - ${d} ${monthName}, ${y}\n"Ancient ruins include what’s left of Stonehenge, for example" (😎\n🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣\n🏆 0 hints – 2 under the community par (207,983 solvers so far).\nhttps://www.minutecryptic.com/?utm_source=share`,
+    },
+    {
+      label: "Redactle",
+      gameId: "redactle",
+      text: `I cracked Redactle #1704 in 40 guesses!\n🎲 40 | 🔥 4 | Avg 50.01 | Hints: none | ⏱️ 8m0s\n\nhttps://redactle.net/`,
+    },
+    {
+      label: "Seedle (Universal)",
+      gameId: "universal-seedle",
+      text: `🌱 Seedle.io - ${weekday}, ${monthName} ${d} Puzzle\n\n🏆 Grade: S (86/86)\n🌾 Attempts: 6\n\nCan you beat this?\nhttps://seedle.io/${yymmdd}?s=ODY6ODY6Njo1ZGJkMWYwNzp2MjozNw%3D%3D`,
+    },
+  ];
+}
+
 export const SAMPLE_PASTES: Array<{ label: string; gameId: string; text: string }> = [
   {
     label: "Routle SF Muni",

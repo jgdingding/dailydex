@@ -15,11 +15,18 @@ import {
   LogOut,
   RotateCcw,
   Share2,
+  Upload,
   User,
   Users,
+  X,
 } from "lucide-react";
 import { useDailydex } from "@/lib/store/DailydexProvider";
-import { addDays, formatReadableDate, formatShortDate } from "@/lib/utils/date";
+import {
+  addDays,
+  formatReadableDate,
+  formatShortDate,
+  isValidDateKey,
+} from "@/lib/utils/date";
 import { TodayView } from "@/components/TodayView";
 import { FriendsView } from "@/components/FriendsView";
 import { StatsView } from "@/components/StatsView";
@@ -38,10 +45,21 @@ export interface ToastPayload {
 }
 
 export function DailydexApp() {
-  const { ready, isLiveSupabaseSession, todayKey, currentUser, signOut } =
-    useDailydex();
+  const {
+    ready,
+    isLiveSupabaseSession,
+    syncError,
+    dismissSyncError,
+    localMigrationCount,
+    migrateLocalDataToCloud,
+    todayKey,
+    currentUser,
+    signOut,
+  } = useDailydex();
   const [activeTab, setActiveTab] = useState<TabId>("today");
   const [selectedDate, setSelectedDate] = useState<string>(todayKey);
+  const [prevTodayKey, setPrevTodayKey] = useState<string>(todayKey);
+  const [migratingLocal, setMigratingLocal] = useState(false);
   const [pasteModalOpen, setPasteModalOpen] = useState(false);
   const [pastePrefill, setPastePrefill] = useState("");
   const [quickLogTarget, setQuickLogTarget] = useState<{
@@ -52,14 +70,22 @@ export function DailydexApp() {
   const [accountMenuOpen, setAccountMenuOpen] = useState(false);
   const [toast, setToast] = useState<ToastPayload | null>(null);
 
-  // Honor /?date=YYYY-MM-DD deep links (e.g. from /share confirmation)
+  // H5 fix: when local clock crosses midnight, advance selectedDate if user was viewing Today
+  useEffect(() => {
+    if (todayKey !== prevTodayKey) {
+      setSelectedDate((cur) => (cur === prevTodayKey ? todayKey : cur));
+      setPrevTodayKey(todayKey);
+    }
+  }, [todayKey, prevTodayKey]);
+
+  // M9 fix: validate /?date=YYYY-MM-DD strictly and clamp to todayKey
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
     const d = params.get("date");
-    if (d && /^\d{4}-\d{2}-\d{2}$/.test(d)) {
+    if (d && isValidDateKey(d) && d <= todayKey) {
       setSelectedDate(d);
     }
-  }, []);
+  }, [todayKey]);
 
   const showToast = (input: string | ToastPayload) => {
     if (typeof input === "string") {
@@ -89,6 +115,7 @@ export function DailydexApp() {
   }, []);
 
   const isToday = selectedDate === todayKey;
+  const isAtOrAfterToday = selectedDate >= todayKey;
 
   const navItems: Array<{ id: TabId; label: string; icon: React.ElementType }> =
     [
@@ -274,6 +301,51 @@ export function DailydexApp() {
           </div>
         ) : (
           <>
+            {/* M9 fix: Surface Supabase sync errors directly on main hub */}
+            {syncError && (
+              <div className="mb-4 flex items-start justify-between gap-3 rounded-2xl border border-rose-500/35 bg-rose-500/10 px-4 py-3 text-xs text-rose-200">
+                <div>
+                  <strong className="font-semibold text-rose-100">
+                    Cloud sync issue:
+                  </strong>{" "}
+                  {syncError}
+                </div>
+                <button
+                  type="button"
+                  onClick={dismissSyncError}
+                  aria-label="Dismiss sync error"
+                  className="rounded-lg p-1 text-rose-300 hover:bg-rose-500/20"
+                >
+                  <X className="h-3.5 w-3.5" />
+                </button>
+              </div>
+            )}
+
+            {/* H9 fix: 1-click migration of pre-signup local scores into cloud account */}
+            {isLiveSupabaseSession && localMigrationCount > 0 && (
+              <div className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-emerald-500/30 bg-emerald-500/10 px-4 py-3 text-xs text-emerald-100">
+                <span>
+                  Found <strong>{localMigrationCount}</strong> locally saved{" "}
+                  {localMigrationCount === 1 ? "score" : "scores"} from before
+                  you signed in.
+                </span>
+                <button
+                  type="button"
+                  disabled={migratingLocal}
+                  onClick={async () => {
+                    setMigratingLocal(true);
+                    const res = await migrateLocalDataToCloud();
+                    setMigratingLocal(false);
+                    showToast(res.message);
+                  }}
+                  className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-500 px-3 py-1.5 text-xs font-semibold text-slate-950 transition hover:bg-emerald-400 disabled:opacity-50"
+                >
+                  <Upload className="h-3.5 w-3.5" />
+                  {migratingLocal ? "Importing…" : "Import to Cloud"}
+                </button>
+              </div>
+            )}
+
             {/* Contextual Date Bar (Lives inside content so Top Nav stays 100% static!) */}
             {(activeTab === "today" || activeTab === "friends") && (
               <div className="mb-5 flex flex-wrap items-center justify-between gap-3">
@@ -297,7 +369,7 @@ export function DailydexApp() {
                   <button
                     type="button"
                     onClick={() => setSelectedDate((d) => addDays(d, 1))}
-                    disabled={isToday}
+                    disabled={isAtOrAfterToday}
                     className="flex h-9 w-9 items-center justify-center rounded-lg text-slate-400 transition hover:bg-white/8 hover:text-white disabled:cursor-not-allowed disabled:opacity-30 sm:h-7 sm:w-7"
                     aria-label="Next day"
                   >

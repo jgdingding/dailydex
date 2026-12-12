@@ -28,7 +28,7 @@ export function buildDailyDigest(
   const header = `🧩 Dailydex — ${dateLabel}${progressPart}${streakPart}`;
 
   if (dayEntries.length === 0) {
-    return `${header}\nNo games logged yet today.`;
+    return `${header}\nNo games logged for ${dateLabel}.`;
   }
 
   if (options.format === "full") {

@@ -3,14 +3,18 @@
 import React, { useMemo, useState } from "react";
 import Link from "next/link";
 import {
+  Check,
+  Clock,
   Cloud,
   Crown,
   Eye,
   EyeOff,
+  Loader2,
   ShieldCheck,
   UserMinus,
   UserPlus,
   Users,
+  X,
 } from "lucide-react";
 import { useDailydex } from "@/lib/store/DailydexProvider";
 import { formatShortDate } from "@/lib/utils/date";
@@ -27,20 +31,23 @@ export function FriendsView({ selectedDate, onToast }: FriendsViewProps) {
     isLiveSupabaseSession,
     currentUser,
     friends,
-    discoverableUsers,
+    incomingRequests,
+    outgoingRequests,
     entries,
-    gamesById,
+    allDisplayGamesById,
     spoilerShield,
     setSpoilerShield,
-    addFriend,
+    sendFriendRequestByHandle,
+    acceptFriendRequest,
     removeFriend,
-    addFriendByHandle,
   } = useDailydex();
 
   const isToday = selectedDate === todayKey;
   const dateLabel = formatShortDate(selectedDate);
 
   const [handleInput, setHandleInput] = useState("");
+  const [sendingRequest, setSendingRequest] = useState(false);
+  const [busyUserId, setBusyUserId] = useState<string | null>(null);
   const [revealedKeys, setRevealedKeys] = useState<Record<string, boolean>>({});
 
   const circle: UserProfile[] = useMemo(
@@ -99,28 +106,35 @@ export function FriendsView({ selectedDate, onToast }: FriendsViewProps) {
 
     return Array.from(byGame.entries())
       .map(([gameId, list]) => {
-        const game = gamesById[gameId];
+        const game = allDisplayGamesById[gameId];
         const sorted = [...list].sort((a, b) => {
           if (a.outcome === "lost" && b.outcome !== "lost") return 1;
           if (b.outcome === "lost" && a.outcome !== "lost") return -1;
-          if (a.scoreValue !== null && b.scoreValue !== null) {
-            return game?.lowerIsBetter
-              ? a.scoreValue - b.scoreValue
-              : b.scoreValue - a.scoreValue;
+          const aHasScore = a.scoreValue !== null;
+          const bHasScore = b.scoreValue !== null;
+          if (aHasScore && bHasScore) {
+            const diff = game?.lowerIsBetter
+              ? (a.scoreValue as number) - (b.scoreValue as number)
+              : (b.scoreValue as number) - (a.scoreValue as number);
+            if (diff !== 0) return diff;
+          } else if (aHasScore !== bHasScore) {
+            return aHasScore ? -1 : 1;
           }
           return (b.normalizedScore ?? 0) - (a.normalizedScore ?? 0);
         });
 
-        // Award crown to ALL players tied for the best score
+        // Award crown to ALL players tied for the best score (same metric parity)
         const winnerEntryIds = new Set<string>();
         if (sorted.length > 1 && sorted[0].outcome !== "lost") {
           const top = sorted[0];
+          const topHasScore = top.scoreValue !== null;
           for (const entry of sorted) {
             if (entry.outcome === "lost") continue;
-            const tied =
-              top.scoreValue !== null && entry.scoreValue !== null
-                ? entry.scoreValue === top.scoreValue
-                : (entry.normalizedScore ?? 0) === (top.normalizedScore ?? 0);
+            const entryHasScore = entry.scoreValue !== null;
+            if (topHasScore !== entryHasScore) continue;
+            const tied = topHasScore
+              ? entry.scoreValue === top.scoreValue
+              : (entry.normalizedScore ?? 0) === (top.normalizedScore ?? 0);
             if (tied) winnerEntryIds.add(entry.id);
           }
         }
@@ -133,13 +147,42 @@ export function FriendsView({ selectedDate, onToast }: FriendsViewProps) {
         };
       })
       .sort((a, b) => b.entries.length - a.entries.length);
-  }, [dayEntries, gamesById]);
+  }, [dayEntries, allDisplayGamesById]);
 
-  const handleAddSubmit = (e: React.FormEvent) => {
+  const handleAddSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    const res = addFriendByHandle(handleInput);
-    onToast(res.message);
-    if (res.ok) setHandleInput("");
+    if (!handleInput.trim() || sendingRequest) return;
+    setSendingRequest(true);
+    try {
+      const res = await sendFriendRequestByHandle(handleInput);
+      onToast(res.message);
+      if (res.ok) setHandleInput("");
+    } finally {
+      setSendingRequest(false);
+    }
+  };
+
+  const handleAcceptRequest = async (
+    friendshipId: string,
+    userId: string
+  ) => {
+    setBusyUserId(userId);
+    try {
+      const res = await acceptFriendRequest(friendshipId, userId);
+      onToast(res.message);
+    } finally {
+      setBusyUserId(null);
+    }
+  };
+
+  const handleRemoveOrDecline = async (userId: string, label?: string) => {
+    setBusyUserId(userId);
+    try {
+      const res = await removeFriend(userId);
+      onToast(label && res.ok ? label : res.message);
+    } finally {
+      setBusyUserId(null);
+    }
   };
 
   return (
@@ -249,12 +292,16 @@ export function FriendsView({ selectedDate, onToast }: FriendsViewProps) {
                     {!row.user.isCurrentUser && (
                       <button
                         type="button"
-                        onClick={() => {
-                          removeFriend(row.user.id);
-                          onToast(`Removed ${row.user.displayName}`);
-                        }}
+                        disabled={busyUserId === row.user.id}
+                        onClick={() =>
+                          void handleRemoveOrDecline(
+                            row.user.id,
+                            `Removed ${row.user.displayName}`
+                          )
+                        }
                         title="Remove friend"
-                        className="rounded-lg p-1.5 text-slate-500 transition hover:bg-rose-500/15 hover:text-rose-300"
+                        aria-label={`Remove ${row.user.displayName}`}
+                        className="rounded-lg p-1.5 text-slate-500 transition hover:bg-rose-500/15 hover:text-rose-300 disabled:opacity-50"
                       >
                         <UserMinus className="h-3.5 w-3.5" />
                       </button>
@@ -265,7 +312,7 @@ export function FriendsView({ selectedDate, onToast }: FriendsViewProps) {
             </div>
           </div>
 
-          {/* Add Friend Card */}
+          {/* Add Friend Card + Pending Requests */}
           <div className="rounded-2xl border border-white/8 bg-[#111622] p-4">
             <h2 className="mb-2 text-xs font-semibold uppercase tracking-wider text-slate-400">
               Add Friends
@@ -276,45 +323,111 @@ export function FriendsView({ selectedDate, onToast }: FriendsViewProps) {
                 value={handleInput}
                 onChange={(e) => setHandleInput(e.target.value)}
                 placeholder="@username"
+                aria-label="Friend handle"
                 className="flex-1 rounded-xl border border-white/10 bg-[#090b10] px-3 py-2 text-xs text-white placeholder:text-slate-500 focus:border-violet-500/60 focus:outline-none"
               />
               <button
                 type="submit"
-                className="inline-flex items-center gap-1 rounded-xl bg-violet-500 px-3 py-2 text-xs font-semibold text-white transition hover:bg-violet-400"
+                disabled={sendingRequest || !handleInput.trim()}
+                className="inline-flex items-center gap-1 rounded-xl bg-violet-500 px-3 py-2 text-xs font-semibold text-white transition hover:bg-violet-400 disabled:opacity-50"
               >
-                <UserPlus className="h-3.5 w-3.5" />
-                Add
+                {sendingRequest ? (
+                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                ) : (
+                  <UserPlus className="h-3.5 w-3.5" />
+                )}
+                Send
               </button>
             </form>
 
-            {discoverableUsers.length > 0 && (
-              <div className="mt-3 space-y-2">
-                <p className="text-[11px] text-slate-500">Suggested friends</p>
-                {discoverableUsers.map((u) => (
+            {incomingRequests.length > 0 && (
+              <div className="mt-4 space-y-2 border-t border-white/8 pt-3">
+                <p className="text-[11px] font-medium text-emerald-300">
+                  Incoming Requests ({incomingRequests.length})
+                </p>
+                {incomingRequests.map(({ friendship, user }) => (
                   <div
-                    key={u.id}
-                    className="flex items-center justify-between rounded-xl border border-white/8 bg-white/[0.02] px-3 py-2"
+                    key={friendship.id}
+                    className="flex items-center justify-between gap-2 rounded-xl border border-emerald-500/25 bg-emerald-500/[0.06] px-3 py-2"
                   >
-                    <div className="flex items-center gap-2.5">
-                      <span className="text-lg">{u.avatarEmoji}</span>
-                      <div>
-                        <div className="text-xs font-semibold text-white">
-                          {u.displayName}
+                    <div className="flex min-w-0 items-center gap-2.5">
+                      <span className="text-lg">{user.avatarEmoji}</span>
+                      <div className="min-w-0">
+                        <div className="truncate text-xs font-semibold text-white">
+                          {user.displayName}
                         </div>
-                        <div className="text-[11px] text-slate-400">
-                          @{u.username}
+                        <div className="truncate text-[11px] text-slate-400">
+                          @{user.username}
+                        </div>
+                      </div>
+                    </div>
+                    <div className="flex shrink-0 items-center gap-1">
+                      <button
+                        type="button"
+                        disabled={busyUserId === user.id}
+                        onClick={() =>
+                          void handleAcceptRequest(friendship.id, user.id)
+                        }
+                        className="inline-flex items-center gap-1 rounded-lg bg-emerald-500 px-2.5 py-1 text-[11px] font-semibold text-slate-950 transition hover:bg-emerald-400 disabled:opacity-50"
+                      >
+                        <Check className="h-3 w-3" />
+                        Accept
+                      </button>
+                      <button
+                        type="button"
+                        disabled={busyUserId === user.id}
+                        onClick={() =>
+                          void handleRemoveOrDecline(
+                            user.id,
+                            `Declined request from ${user.displayName}`
+                          )
+                        }
+                        aria-label={`Decline ${user.displayName}`}
+                        title="Decline request"
+                        className="rounded-lg border border-white/10 bg-white/5 p-1 text-slate-400 transition hover:bg-rose-500/15 hover:text-rose-300 disabled:opacity-50"
+                      >
+                        <X className="h-3.5 w-3.5" />
+                      </button>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+
+            {outgoingRequests.length > 0 && (
+              <div className="mt-4 space-y-2 border-t border-white/8 pt-3">
+                <p className="inline-flex items-center gap-1 text-[11px] font-medium text-slate-400">
+                  <Clock className="h-3 w-3" />
+                  Pending Sent ({outgoingRequests.length})
+                </p>
+                {outgoingRequests.map(({ friendship, user }) => (
+                  <div
+                    key={friendship.id}
+                    className="flex items-center justify-between gap-2 rounded-xl border border-white/8 bg-white/[0.02] px-3 py-2"
+                  >
+                    <div className="flex min-w-0 items-center gap-2.5">
+                      <span className="text-lg">{user.avatarEmoji}</span>
+                      <div className="min-w-0">
+                        <div className="truncate text-xs font-semibold text-white">
+                          {user.displayName}
+                        </div>
+                        <div className="truncate text-[11px] text-slate-400">
+                          @{user.username}
                         </div>
                       </div>
                     </div>
                     <button
                       type="button"
-                      onClick={() => {
-                        addFriend(u.id);
-                        onToast(`Added ${u.displayName}!`);
-                      }}
-                      className="rounded-lg bg-white/8 px-2.5 py-1 text-xs font-medium text-slate-200 transition hover:bg-violet-500/25 hover:text-violet-200"
+                      disabled={busyUserId === user.id}
+                      onClick={() =>
+                        void handleRemoveOrDecline(
+                          user.id,
+                          `Canceled request to ${user.displayName}`
+                        )
+                      }
+                      className="shrink-0 rounded-lg border border-white/10 bg-white/5 px-2.5 py-1 text-[11px] font-medium text-slate-300 transition hover:bg-rose-500/15 hover:text-rose-200 disabled:opacity-50"
                     >
-                      + Connect
+                      Cancel
                     </button>
                   </div>
                 ))}

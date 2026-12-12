@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import { Check, Copy, Send, Share2, X } from "lucide-react";
 import { useDailydex } from "@/lib/store/DailydexProvider";
 import { buildDailyDigest } from "@/lib/digest/format";
@@ -20,18 +20,25 @@ export function DigestModal({
   onClose,
   onCopied,
 }: DigestModalProps) {
-  const { myEntries, gamesById, activeGames, todayKey } = useDailydex();
+  const { myEntries, skippedGames, gamesById, activeGames, todayKey } =
+    useDailydex();
   const [format, setFormat] = useState<DigestFormat>("compact");
   const [includeLinks, setIncludeLinks] = useState(true);
   const [includeStreak, setIncludeStreak] = useState(true);
   const [includeUnplayedCount, setIncludeUnplayedCount] = useState(true);
   const [copiedNow, setCopiedNow] = useState(false);
   const [canNativeShare, setCanNativeShare] = useState(false);
+  const copyTimerRef = useRef<number | null>(null);
 
   useEffect(() => {
     setCanNativeShare(
       typeof navigator !== "undefined" && typeof navigator.share === "function"
     );
+    return () => {
+      if (copyTimerRef.current !== null) {
+        window.clearTimeout(copyTimerRef.current);
+      }
+    };
   }, []);
 
   const streak = useMemo(
@@ -39,9 +46,23 @@ export function DigestModal({
     [myEntries, todayKey]
   );
 
+  // M8 fix: exclude skipped games from total target count to match TodayView
+  const totalTargetForDate = useMemo(() => {
+    const loggedIds = new Set(
+      myEntries.filter((e) => e.date === selectedDate).map((e) => e.gameId)
+    );
+    const skippedIds = new Set(
+      skippedGames.filter((s) => s.date === selectedDate).map((s) => s.gameId)
+    );
+    const unplayedCount = activeGames.filter(
+      (g) => !loggedIds.has(g.id) && !skippedIds.has(g.id)
+    ).length;
+    return loggedIds.size + unplayedCount;
+  }, [myEntries, skippedGames, activeGames, selectedDate]);
+
   const digestText = useMemo(
     () =>
-      buildDailyDigest(myEntries, gamesById, activeGames.length, streak, {
+      buildDailyDigest(myEntries, gamesById, totalTargetForDate, streak, {
         format,
         includeLinks,
         includeStreak,
@@ -51,7 +72,7 @@ export function DigestModal({
     [
       myEntries,
       gamesById,
-      activeGames.length,
+      totalTargetForDate,
       streak,
       format,
       includeLinks,
@@ -68,7 +89,10 @@ export function DigestModal({
       await navigator.clipboard.writeText(digestText);
       setCopiedNow(true);
       onCopied("Copied unified daily recap to clipboard!");
-      setTimeout(() => setCopiedNow(false), 1800);
+      if (copyTimerRef.current !== null) {
+        window.clearTimeout(copyTimerRef.current);
+      }
+      copyTimerRef.current = window.setTimeout(() => setCopiedNow(false), 1800);
     } catch {
       onCopied("Could not access clipboard—select and copy the text above.");
     }

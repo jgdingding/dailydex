@@ -1,19 +1,22 @@
--- Dailydex Production Supabase Schema
--- Run this in your Supabase SQL Editor to initialize tables, RLS policies,
--- automatic profile creation on signup, and the built-in game catalog.
+-- Dailydex Production Supabase Schema (v2 — Hardened RLS & Friend Requests)
+-- Run this in your Supabase SQL Editor on a fresh project.
+-- For existing projects that already ran v1, run `supabase/migration_v2.sql` instead.
 
 create extension if not exists "pgcrypto";
 
 -- 1. User Profiles
 create table if not exists public.profiles (
   id uuid primary key references auth.users (id) on delete cascade,
-  username text unique not null,
+  username text not null check (username ~ '^[a-z0-9._-]{2,30}$'),
   display_name text not null,
   avatar_emoji text not null default '🧩',
   accent_color text not null default '#10b981',
   tagline text not null default '',
   created_at timestamptz not null default now()
 );
+
+create unique index if not exists profiles_username_lower_uidx
+  on public.profiles (lower(username));
 
 -- 2. Games Catalog (built-in system games + user-created custom games)
 create table if not exists public.games (
@@ -83,23 +86,45 @@ create index if not exists idx_daily_entries_user_date
 create index if not exists idx_daily_entries_game_date
   on public.daily_entries (game_id, play_date desc);
 
--- 6. Friendships
+-- 6. Friendships (Mutual Request -> Accept Model)
 create table if not exists public.friendships (
   id uuid primary key default gen_random_uuid(),
   requester_id uuid not null references public.profiles (id) on delete cascade,
   addressee_id uuid not null references public.profiles (id) on delete cascade,
-  status text not null default 'accepted' check (status in ('pending', 'accepted', 'blocked')),
+  status text not null default 'pending' check (status in ('pending', 'accepted', 'blocked')),
   created_at timestamptz not null default now(),
-  unique (requester_id, addressee_id),
   check (requester_id <> addressee_id)
 );
 
--- Helper: check if two users are accepted friends
+-- Canonical symmetric unique constraint so (A, B) and (B, A) cannot both exist
+create unique index if not exists friendships_pair_uidx
+  on public.friendships (least(requester_id, addressee_id), greatest(requester_id, addressee_id));
+
+-- Prevent mutating requester_id or addressee_id on update
+create or replace function public.guard_friendship_update()
+returns trigger
+language plpgsql
+as $$
+begin
+  if new.requester_id <> old.requester_id or new.addressee_id <> old.addressee_id then
+    raise exception 'Cannot alter friendship participants';
+  end if;
+  return new;
+end;
+$$;
+
+drop trigger if exists trg_guard_friendship_update on public.friendships;
+create trigger trg_guard_friendship_update
+  before update on public.friendships
+  for each row execute function public.guard_friendship_update();
+
+-- Helper: check if two users are accepted friends (hardened search_path)
 create or replace function public.are_friends(user_a uuid, user_b uuid)
 returns boolean
 language sql
 stable
 security definer
+set search_path = public
 as $$
   select exists (
     select 1
@@ -128,7 +153,7 @@ create trigger trg_daily_entries_updated_at
   before update on public.daily_entries
   for each row execute function public.touch_updated_at();
 
--- Auto-create profile row when a new auth.users account signs up
+-- Auto-create profile row when a new auth.users account signs up (collision-proof)
 create or replace function public.handle_new_user()
 returns trigger
 language plpgsql
@@ -137,6 +162,8 @@ set search_path = public
 as $$
 declare
   base_handle text;
+  suffix text;
+  candidate text;
 begin
   base_handle := lower(
     regexp_replace(
@@ -149,15 +176,29 @@ begin
   if length(base_handle) < 2 then
     base_handle := 'player';
   end if;
+  base_handle := substr(base_handle, 1, 20);
+  suffix := substr(replace(new.id::text, '-', ''), 1, 8);
+  candidate := base_handle || '_' || suffix;
 
-  insert into public.profiles (id, username, display_name, avatar_emoji)
-  values (
-    new.id,
-    base_handle || '_' || substr(new.id::text, 1, 4),
-    coalesce(new.raw_user_meta_data->>'full_name', initcap(base_handle)),
-    coalesce(new.raw_user_meta_data->>'avatar_emoji', '🧩')
-  )
-  on conflict (id) do nothing;
+  begin
+    insert into public.profiles (id, username, display_name, avatar_emoji)
+    values (
+      new.id,
+      candidate,
+      coalesce(nullif(trim(new.raw_user_meta_data->>'full_name'), ''), initcap(base_handle)),
+      coalesce(nullif(trim(new.raw_user_meta_data->>'avatar_emoji'), ''), '🧩')
+    )
+    on conflict (id) do nothing;
+  exception when unique_violation then
+    insert into public.profiles (id, username, display_name, avatar_emoji)
+    values (
+      new.id,
+      'p_' || substr(replace(new.id::text, '-', ''), 1, 16),
+      coalesce(nullif(trim(new.raw_user_meta_data->>'full_name'), ''), 'Player'),
+      '🧩'
+    )
+    on conflict (id) do nothing;
+  end;
 
   return new;
 end;
@@ -177,21 +218,26 @@ alter table public.daily_entries enable row level security;
 alter table public.friendships enable row level security;
 
 -- RLS Policies
+drop policy if exists "Profiles are viewable by authenticated users" on public.profiles;
 create policy "Profiles are viewable by authenticated users"
   on public.profiles for select
   to authenticated
   using (true);
 
+drop policy if exists "Users can insert their own profile" on public.profiles;
 create policy "Users can insert their own profile"
   on public.profiles for insert
   to authenticated
   with check (auth.uid() = id);
 
+drop policy if exists "Users can update their own profile" on public.profiles;
 create policy "Users can update their own profile"
   on public.profiles for update
   to authenticated
-  using (auth.uid() = id);
+  using (auth.uid() = id)
+  with check (auth.uid() = id);
 
+drop policy if exists "System and own or friends custom games are viewable" on public.games;
 create policy "System and own or friends custom games are viewable"
   on public.games for select
   to authenticated
@@ -201,28 +247,33 @@ create policy "System and own or friends custom games are viewable"
     or (created_by is not null and public.are_friends(auth.uid(), created_by))
   );
 
+drop policy if exists "Users can create custom games" on public.games;
 create policy "Users can create custom games"
   on public.games for insert
   to authenticated
   with check (is_system = false and created_by = auth.uid());
 
+drop policy if exists "Users can delete their own custom games" on public.games;
 create policy "Users can delete their own custom games"
   on public.games for delete
   to authenticated
   using (is_system = false and created_by = auth.uid());
 
+drop policy if exists "Users manage their own rotation" on public.user_games;
 create policy "Users manage their own rotation"
   on public.user_games for all
   to authenticated
   using (user_id = auth.uid())
   with check (user_id = auth.uid());
 
+drop policy if exists "Users manage their own skipped games" on public.skipped_games;
 create policy "Users manage their own skipped games"
   on public.skipped_games for all
   to authenticated
   using (user_id = auth.uid())
   with check (user_id = auth.uid());
 
+drop policy if exists "Users can view own and friends daily entries" on public.daily_entries;
 create policy "Users can view own and friends daily entries"
   on public.daily_entries for select
   to authenticated
@@ -231,42 +282,55 @@ create policy "Users can view own and friends daily entries"
     or public.are_friends(auth.uid(), user_id)
   );
 
+drop policy if exists "Users can insert their own daily entries" on public.daily_entries;
 create policy "Users can insert their own daily entries"
   on public.daily_entries for insert
   to authenticated
   with check (user_id = auth.uid());
 
+drop policy if exists "Users can update their own daily entries" on public.daily_entries;
 create policy "Users can update their own daily entries"
   on public.daily_entries for update
   to authenticated
-  using (user_id = auth.uid());
+  using (user_id = auth.uid())
+  with check (user_id = auth.uid());
 
+drop policy if exists "Users can delete their own daily entries" on public.daily_entries;
 create policy "Users can delete their own daily entries"
   on public.daily_entries for delete
   to authenticated
   using (user_id = auth.uid());
 
+drop policy if exists "Users can view their friendships" on public.friendships;
 create policy "Users can view their friendships"
   on public.friendships for select
   to authenticated
   using (requester_id = auth.uid() or addressee_id = auth.uid());
 
+drop policy if exists "Users can send friend requests" on public.friendships;
 create policy "Users can send friend requests"
   on public.friendships for insert
   to authenticated
-  with check (requester_id = auth.uid());
+  with check (requester_id = auth.uid() and status = 'pending');
 
-create policy "Participants can update friendships"
+drop policy if exists "Participants can update friendships" on public.friendships;
+drop policy if exists "Addressee can accept or block pending friend requests" on public.friendships;
+create policy "Addressee can accept or block pending friend requests"
   on public.friendships for update
   to authenticated
-  using (requester_id = auth.uid() or addressee_id = auth.uid());
+  using (addressee_id = auth.uid() and status = 'pending')
+  with check (addressee_id = auth.uid() and status in ('accepted', 'blocked'));
 
+drop policy if exists "Participants can delete friendships" on public.friendships;
 create policy "Participants can delete friendships"
   on public.friendships for delete
   to authenticated
-  using (requester_id = auth.uid() or addressee_id = auth.uid());
+  using (
+    (requester_id = auth.uid() and status <> 'blocked')
+    or addressee_id = auth.uid()
+  );
 
--- Seed Built-in Games Catalog
+-- Seed Built-in Games Catalog (44 games)
 insert into public.games (id, name, short_name, variant, publisher, category, url, icon, accent_color, scoring_kind, score_unit, lower_is_better, has_win_loss, supports_paste, description, is_system)
 values
   ('routle-sf-muni', 'Routle — SF Muni', 'Routle SF', 'SF Muni', 'Routle', 'geography', 'https://www.routle.city/muni', '🚋', '#ef4444', 'attempts', 'guesses', true, true, true, 'Guess the daily San Francisco Muni transit route in 5 tries.', true),

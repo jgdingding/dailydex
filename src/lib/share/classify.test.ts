@@ -37,7 +37,7 @@ describe("Incoming OS Share Sheet Classifier", () => {
   it("classifies bare game URLs as game-link imports and text scores as score shares", () => {
     expect(classifyIncomingShare({ url: "https://bandle.app" })).toEqual({
       kind: "game-link",
-      url: "https://bandle.app",
+      url: "https://bandle.app/",
     });
 
     const scoreShare = classifyIncomingShare({
@@ -46,5 +46,17 @@ describe("Incoming OS Share Sheet Classifier", () => {
     expect(scoreShare.kind).toBe("score");
 
     expect(classifyIncomingShare({})).toEqual({ kind: "empty" });
+  });
+
+  it("classifies mobile browser shares with title + URL (no score signals) as game-link", () => {
+    expect(
+      classifyIncomingShare({
+        title: "Bandle — Guess the Song",
+        url: "https://bandle.app",
+      })
+    ).toEqual({
+      kind: "game-link",
+      url: "https://bandle.app/",
+    });
   });
 });

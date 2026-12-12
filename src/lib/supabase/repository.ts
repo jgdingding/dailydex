@@ -8,7 +8,8 @@ import type {
   SkippedGame,
   UserProfile,
 } from "@/types/dailydex";
-import { DEFAULT_ACTIVE_GAME_IDS } from "@/lib/games/catalog";
+import { addDays, toLocalDateKey } from "@/lib/utils/date";
+import { sanitizeHttpUrl } from "@/lib/utils/url";
 
 interface ProfileRow {
   id: string;
@@ -37,6 +38,7 @@ interface GameRow {
   supports_paste: boolean;
   description: string;
   is_system: boolean;
+  created_by: string | null;
 }
 
 interface EntryRow {
@@ -72,6 +74,11 @@ interface SkippedRow {
   skip_date: string;
 }
 
+export interface SyncResult {
+  ok: boolean;
+  error?: string;
+}
+
 function mapProfile(row: ProfileRow, currentUserId: string): UserProfile {
   return {
     id: row.id,
@@ -92,7 +99,7 @@ function mapGame(row: GameRow): GameDefinition {
     variant: row.variant ?? undefined,
     publisher: row.publisher ?? undefined,
     category: (row.category as GameCategory) || "custom",
-    url: row.url,
+    url: sanitizeHttpUrl(row.url),
     icon: row.icon || "🎮",
     accentColor: row.accent_color || "#10b981",
     scoringKind: (row.scoring_kind as ScoringKind) || "points",
@@ -102,6 +109,7 @@ function mapGame(row: GameRow): GameDefinition {
     supportsPaste: row.supports_paste,
     description: row.description,
     isCustom: !row.is_system,
+    createdBy: row.created_by ?? undefined,
   };
 }
 
@@ -130,6 +138,7 @@ function mapEntry(row: EntryRow): DailyEntry {
 export interface RemoteWorkspaceSnapshot {
   users: UserProfile[];
   customGames: GameDefinition[];
+  friendCustomGames: GameDefinition[];
   activeGameIds: string[];
   entries: DailyEntry[];
   friendships: Friendship[];
@@ -139,12 +148,28 @@ export interface RemoteWorkspaceSnapshot {
 export async function ensureUserProfile(
   supabase: SupabaseClient,
   user: { id: string; email?: string | null; fullName?: string | null }
-): Promise<{ ok: boolean; error?: string }> {
+): Promise<SyncResult> {
+  // Check if profile already exists first so we don't risk unnecessary username collisions
+  const existing = await supabase
+    .from("profiles")
+    .select("id")
+    .eq("id", user.id)
+    .maybeSingle();
+
+  if (existing.error) {
+    return { ok: false, error: existing.error.message };
+  }
+  if (existing.data) {
+    return { ok: true };
+  }
+
   const baseHandle = (user.email ?? "player")
     .split("@")[0]
     .toLowerCase()
-    .replace(/[^a-z0-9._-]/g, "");
-  const cleanHandle = `${baseHandle || "player"}_${user.id.slice(0, 4)}`;
+    .replace(/[^a-z0-9._-]/g, "")
+    .slice(0, 18);
+  const suffix = user.id.replace(/-/g, "").slice(0, 8);
+  const cleanHandle = `${baseHandle.length >= 2 ? baseHandle : "player"}_${suffix}`;
   const displayName =
     user.fullName?.trim() ||
     (baseHandle
@@ -162,6 +187,20 @@ export async function ensureUserProfile(
   );
 
   if (error) {
+    // Retry with guaranteed-unique UUID-derived handle on 23505 username collision
+    if (error.code === "23505") {
+      const retry = await supabase.from("profiles").upsert(
+        {
+          id: user.id,
+          username: `p_${user.id.replace(/-/g, "").slice(0, 16)}`,
+          display_name: displayName,
+          avatar_emoji: "🧩",
+        },
+        { onConflict: "id", ignoreDuplicates: true }
+      );
+      if (retry.error) return { ok: false, error: retry.error.message };
+      return { ok: true };
+    }
     return { ok: false, error: error.message };
   }
   return { ok: true };
@@ -171,30 +210,80 @@ export async function fetchRemoteWorkspace(
   supabase: SupabaseClient,
   userId: string
 ): Promise<{ snapshot: RemoteWorkspaceSnapshot | null; error?: string }> {
+  // Step 1: Fetch friendships, own rotation, own custom games, skipped games, and own entries
+  const friendEntriesSince = addDays(toLocalDateKey(), -30);
+
   const [
-    profilesRes,
+    friendshipsRes,
     customGamesRes,
     userGamesRes,
-    entriesRes,
-    friendshipsRes,
+    myEntriesRes,
     skippedRes,
   ] = await Promise.all([
-    supabase.from("profiles").select("*").limit(50),
-    supabase.from("games").select("*").eq("is_system", false),
-    supabase
-      .from("user_games")
-      .select("game_id, is_active")
-      .eq("user_id", userId),
-    supabase
-      .from("daily_entries")
-      .select("*")
-      .order("play_date", { ascending: false })
-      .limit(500),
     supabase
       .from("friendships")
       .select("*")
       .or(`requester_id.eq.${userId},addressee_id.eq.${userId}`),
+    supabase.from("games").select("*").eq("is_system", false),
+    supabase
+      .from("user_games")
+      .select("game_id, is_active, sort_order")
+      .eq("user_id", userId)
+      .order("sort_order", { ascending: true }),
+    supabase
+      .from("daily_entries")
+      .select("*")
+      .eq("user_id", userId)
+      .order("play_date", { ascending: false })
+      .limit(2000),
     supabase.from("skipped_games").select("*").eq("user_id", userId),
+  ]);
+
+  // If critical core queries failed, fail cleanly instead of clobbering UI with empty arrays
+  const coreError =
+    friendshipsRes.error?.message ||
+    customGamesRes.error?.message ||
+    userGamesRes.error?.message ||
+    myEntriesRes.error?.message ||
+    skippedRes.error?.message;
+
+  if (coreError) {
+    return { snapshot: null, error: coreError };
+  }
+
+  const friendships: Friendship[] = (
+    (friendshipsRes.data ?? []) as FriendshipRow[]
+  )
+    .filter((f) => f.status !== "blocked")
+    .map((f) => ({
+      id: f.id,
+      requesterId: f.requester_id,
+      addresseeId: f.addressee_id,
+      friendId: f.requester_id === userId ? f.addressee_id : f.requester_id,
+      direction: f.requester_id === userId ? "outgoing" : "incoming",
+      status: f.status === "pending" ? "pending" : "accepted",
+      addedAt: f.created_at,
+    }));
+
+  const partnerIds = Array.from(
+    new Set([userId, ...friendships.map((f) => f.friendId)])
+  );
+  const acceptedFriendIds = friendships
+    .filter((f) => f.status === "accepted")
+    .map((f) => f.friendId);
+
+  // Step 2: Fetch ONLY needed profiles (self + friendship partners) & friends' recent entries
+  const [profilesRes, friendEntriesRes] = await Promise.all([
+    supabase.from("profiles").select("*").in("id", partnerIds),
+    acceptedFriendIds.length > 0
+      ? supabase
+          .from("daily_entries")
+          .select("*")
+          .in("user_id", acceptedFriendIds)
+          .gte("play_date", friendEntriesSince)
+          .order("play_date", { ascending: false })
+          .limit(1000)
+      : Promise.resolve({ data: [], error: null }),
   ]);
 
   if (profilesRes.error) {
@@ -204,41 +293,27 @@ export async function fetchRemoteWorkspace(
   const users = ((profilesRes.data ?? []) as ProfileRow[]).map((p) =>
     mapProfile(p, userId)
   );
-  const customGames = ((customGamesRes.data ?? []) as GameRow[]).map(mapGame);
+
+  // Separate own custom games from friends' custom games (C6 fix)
+  const allCustomRows = ((customGamesRes.data ?? []) as GameRow[]).map(mapGame);
+  const customGames = allCustomRows.filter((g) => g.createdBy === userId);
+  const friendCustomGames = allCustomRows.filter(
+    (g) => g.createdBy && g.createdBy !== userId
+  );
+
   const userGameRows = (userGamesRes.data ?? []) as Array<{
     game_id: string;
     is_active: boolean;
+    sort_order: number;
   }>;
+  const activeGameIds = userGameRows
+    .filter((r) => r.is_active)
+    .map((r) => r.game_id);
 
-  let activeGameIds: string[];
-  if (userGameRows.length === 0 && DEFAULT_ACTIVE_GAME_IDS.length > 0) {
-    activeGameIds = DEFAULT_ACTIVE_GAME_IDS;
-    await supabase.from("user_games").upsert(
-      DEFAULT_ACTIVE_GAME_IDS.map((gameId, idx) => ({
-        user_id: userId,
-        game_id: gameId,
-        is_active: true,
-        sort_order: idx,
-      })),
-      { onConflict: "user_id,game_id" }
-    );
-  } else {
-    activeGameIds = userGameRows
-      .filter((r) => r.is_active)
-      .map((r) => r.game_id);
-  }
-
-  const entries = ((entriesRes.data ?? []) as EntryRow[]).map(mapEntry);
-  const friendships: Friendship[] = (
-    (friendshipsRes.data ?? []) as FriendshipRow[]
-  )
-    .filter((f) => f.status !== "blocked")
-    .map((f) => ({
-      id: f.id,
-      friendId: f.requester_id === userId ? f.addressee_id : f.requester_id,
-      status: f.status === "pending" ? "pending" : "accepted",
-      addedAt: f.created_at,
-    }));
+  const myEntries = ((myEntriesRes.data ?? []) as EntryRow[]).map(mapEntry);
+  const friendEntries = (
+    (friendEntriesRes.data ?? []) as EntryRow[]
+  ).map(mapEntry);
 
   const skippedGames: SkippedGame[] = (
     (skippedRes.data ?? []) as SkippedRow[]
@@ -248,31 +323,72 @@ export async function fetchRemoteWorkspace(
     date: s.skip_date,
   }));
 
-  const firstError =
-    customGamesRes.error?.message ||
-    userGamesRes.error?.message ||
-    entriesRes.error?.message ||
-    friendshipsRes.error?.message ||
-    skippedRes.error?.message;
-
   return {
     snapshot: {
       users,
       customGames,
+      friendCustomGames,
       activeGameIds,
-      entries,
+      entries: [...myEntries, ...friendEntries],
       friendships,
       skippedGames,
     },
-    error: firstError,
+    error: friendEntriesRes.error?.message,
+  };
+}
+
+export async function findProfileByHandle(
+  supabase: SupabaseClient,
+  handle: string,
+  currentUserId: string
+): Promise<{ profile: UserProfile | null; error?: string }> {
+  const { data, error } = await supabase
+    .from("profiles")
+    .select("*")
+    .eq("username", handle.trim().toLowerCase())
+    .maybeSingle();
+
+  if (error) return { profile: null, error: error.message };
+  if (!data) return { profile: null };
+  return { profile: mapProfile(data as ProfileRow, currentUserId) };
+}
+
+export async function fetchFriendEntriesAndGames(
+  supabase: SupabaseClient,
+  friendId: string
+): Promise<{
+  entries: DailyEntry[];
+  games: GameDefinition[];
+  error?: string;
+}> {
+  const since = addDays(toLocalDateKey(), -30);
+  const [entriesRes, gamesRes] = await Promise.all([
+    supabase
+      .from("daily_entries")
+      .select("*")
+      .eq("user_id", friendId)
+      .gte("play_date", since)
+      .order("play_date", { ascending: false })
+      .limit(300),
+    supabase
+      .from("games")
+      .select("*")
+      .eq("is_system", false)
+      .eq("created_by", friendId),
+  ]);
+
+  return {
+    entries: ((entriesRes.data ?? []) as EntryRow[]).map(mapEntry),
+    games: ((gamesRes.data ?? []) as GameRow[]).map(mapGame),
+    error: entriesRes.error?.message || gamesRes.error?.message,
   };
 }
 
 export async function syncUpsertEntry(
   supabase: SupabaseClient,
   entry: DailyEntry
-) {
-  await supabase.from("daily_entries").upsert(
+): Promise<SyncResult> {
+  const { error } = await supabase.from("daily_entries").upsert(
     {
       user_id: entry.userId,
       game_id: entry.gameId,
@@ -290,6 +406,8 @@ export async function syncUpsertEntry(
     },
     { onConflict: "user_id,game_id,play_date" }
   );
+  if (error) return { ok: false, error: error.message };
+  return { ok: true };
 }
 
 export async function syncDeleteEntry(
@@ -297,29 +415,35 @@ export async function syncDeleteEntry(
   userId: string,
   gameId: string,
   date: string
-) {
-  await supabase
+): Promise<SyncResult> {
+  const { error } = await supabase
     .from("daily_entries")
     .delete()
     .eq("user_id", userId)
     .eq("game_id", gameId)
     .eq("play_date", date);
+  if (error) return { ok: false, error: error.message };
+  return { ok: true };
 }
 
 export async function syncUserGame(
   supabase: SupabaseClient,
   userId: string,
   gameId: string,
-  isActive: boolean
-) {
-  await supabase.from("user_games").upsert(
+  isActive: boolean,
+  sortOrder = 0
+): Promise<SyncResult> {
+  const { error } = await supabase.from("user_games").upsert(
     {
       user_id: userId,
       game_id: gameId,
       is_active: isActive,
+      sort_order: sortOrder,
     },
     { onConflict: "user_id,game_id" }
   );
+  if (error) return { ok: false, error: error.message };
+  return { ok: true };
 }
 
 export async function syncSkipGame(
@@ -328,34 +452,40 @@ export async function syncSkipGame(
   gameId: string,
   date: string,
   skipped: boolean
-) {
+): Promise<SyncResult> {
   if (skipped) {
-    await supabase.from("skipped_games").upsert(
+    const { error } = await supabase.from("skipped_games").upsert(
       { user_id: userId, game_id: gameId, skip_date: date },
       { onConflict: "user_id,game_id,skip_date" }
     );
-  } else {
-    await supabase
-      .from("skipped_games")
-      .delete()
-      .eq("user_id", userId)
-      .eq("game_id", gameId)
-      .eq("skip_date", date);
+    if (error) return { ok: false, error: error.message };
+    return { ok: true };
   }
+  const { error } = await supabase
+    .from("skipped_games")
+    .delete()
+    .eq("user_id", userId)
+    .eq("game_id", gameId)
+    .eq("skip_date", date);
+  if (error) return { ok: false, error: error.message };
+  return { ok: true };
 }
 
 export async function syncCreateCustomGame(
   supabase: SupabaseClient,
   userId: string,
-  game: GameDefinition
-) {
-  await supabase.from("games").upsert(
+  game: GameDefinition,
+  sortOrder = 0
+): Promise<SyncResult> {
+  const { error } = await supabase.from("games").upsert(
     {
       id: game.id,
       name: game.name,
       short_name: game.shortName,
+      variant: game.variant ?? null,
+      publisher: game.publisher ?? null,
       category: game.category,
-      url: game.url,
+      url: sanitizeHttpUrl(game.url),
       icon: game.icon,
       accent_color: game.accentColor,
       scoring_kind: game.scoringKind,
@@ -369,19 +499,22 @@ export async function syncCreateCustomGame(
     },
     { onConflict: "id" }
   );
-  await syncUserGame(supabase, userId, game.id, true);
+  if (error) return { ok: false, error: error.message };
+  return syncUserGame(supabase, userId, game.id, true, sortOrder);
 }
 
 export async function syncDeleteCustomGame(
   supabase: SupabaseClient,
   userId: string,
   gameId: string
-) {
-  await supabase
+): Promise<SyncResult> {
+  const { error } = await supabase
     .from("games")
     .delete()
     .eq("id", gameId)
     .eq("created_by", userId);
+  if (error) return { ok: false, error: error.message };
+  return { ok: true };
 }
 
 export async function syncUpdateProfile(
@@ -393,7 +526,7 @@ export async function syncUpdateProfile(
     avatarEmoji: string;
     tagline: string;
   }
-): Promise<{ ok: boolean; error?: string }> {
+): Promise<SyncResult> {
   const payload = {
     id: userId,
     display_name: fullProfile.displayName,
@@ -436,30 +569,52 @@ export async function syncUpdateProfile(
   return { ok: false, error: error.message };
 }
 
-export async function syncAddFriendship(
+export async function syncSendFriendRequest(
   supabase: SupabaseClient,
   userId: string,
-  friendId: string
-) {
-  await supabase.from("friendships").upsert(
-    {
+  targetUserId: string
+): Promise<{ ok: boolean; friendshipId?: string; error?: string }> {
+  const { data, error } = await supabase
+    .from("friendships")
+    .insert({
       requester_id: userId,
-      addressee_id: friendId,
-      status: "accepted",
-    },
-    { onConflict: "requester_id,addressee_id" }
-  );
+      addressee_id: targetUserId,
+      status: "pending",
+    })
+    .select("id")
+    .single();
+
+  if (error) return { ok: false, error: error.message };
+  return { ok: true, friendshipId: (data as { id: string })?.id };
+}
+
+export async function syncAcceptFriendRequest(
+  supabase: SupabaseClient,
+  friendshipId: string,
+  currentUserId: string
+): Promise<SyncResult> {
+  const { error } = await supabase
+    .from("friendships")
+    .update({ status: "accepted" })
+    .eq("id", friendshipId)
+    .eq("addressee_id", currentUserId)
+    .eq("status", "pending");
+
+  if (error) return { ok: false, error: error.message };
+  return { ok: true };
 }
 
 export async function syncRemoveFriendship(
   supabase: SupabaseClient,
   userId: string,
   friendId: string
-) {
-  await supabase
+): Promise<SyncResult> {
+  const { error } = await supabase
     .from("friendships")
     .delete()
     .or(
       `and(requester_id.eq.${userId},addressee_id.eq.${friendId}),and(requester_id.eq.${friendId},addressee_id.eq.${userId})`
     );
+  if (error) return { ok: false, error: error.message };
+  return { ok: true };
 }
