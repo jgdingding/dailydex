@@ -121,6 +121,7 @@ interface DailydexContextValue {
     password: string,
     displayName: string
   ) => Promise<{ ok: boolean; message: string }>;
+  signInWithSupabaseGoogle: () => Promise<{ ok: boolean; message: string }>;
   signOut: () => Promise<void>;
   clearLocalData: () => void;
 }
@@ -722,6 +723,23 @@ export function DailydexProvider({ children }: { children: React.ReactNode }) {
     [hydrateCloudSession]
   );
 
+  const signInWithSupabaseGoogle = useCallback(async () => {
+    const supabase = getSupabaseClient();
+    if (!supabase) {
+      return {
+        ok: false,
+        message:
+          "Cloud sync isn't configured on this deployment yet. You can keep using Dailydex locally without signing in!",
+      };
+    }
+    const { error } = await supabase.auth.signInWithOAuth({
+      provider: "google",
+      options: { redirectTo: `${window.location.origin}/auth/callback` },
+    });
+    if (error) return { ok: false, message: error.message };
+    return { ok: true, message: "Redirecting to Google…" };
+  }, []);
+
   const signOut = useCallback(async () => {
     const supabase = getSupabaseClient();
     if (supabase) {
@@ -781,6 +799,7 @@ export function DailydexProvider({ children }: { children: React.ReactNode }) {
       updateProfile,
       signInWithSupabasePassword,
       signUpWithSupabasePassword,
+      signInWithSupabaseGoogle,
       signOut,
       clearLocalData,
     }),
@@ -816,6 +835,7 @@ export function DailydexProvider({ children }: { children: React.ReactNode }) {
       updateProfile,
       signInWithSupabasePassword,
       signUpWithSupabasePassword,
+      signInWithSupabaseGoogle,
       signOut,
       clearLocalData,
     ]

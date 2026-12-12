@@ -14,6 +14,7 @@ export default function LoginPage() {
     cloudUserEmail,
     signInWithSupabasePassword,
     signUpWithSupabasePassword,
+    signInWithSupabaseGoogle,
   } = useDailydex();
 
   const [isSignUp, setIsSignUp] = useState(false);
@@ -21,10 +22,24 @@ export default function LoginPage() {
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [submitting, setSubmitting] = useState(false);
+  const [googleLoading, setGoogleLoading] = useState(false);
   const [statusMsg, setStatusMsg] = useState<{
     ok: boolean;
     text: string;
   } | null>(null);
+
+  const handleGoogleSignIn = async () => {
+    setGoogleLoading(true);
+    setStatusMsg(null);
+    try {
+      const res = await signInWithSupabaseGoogle();
+      if (!res.ok) {
+        setStatusMsg({ ok: false, text: res.message });
+      }
+    } finally {
+      setGoogleLoading(false);
+    }
+  };
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -88,7 +103,7 @@ export default function LoginPage() {
             </Link>
           </div>
         ) : (
-          <form onSubmit={handleSubmit} className="space-y-3">
+          <div className="space-y-4">
             {!isSupabaseReady && (
               <div className="flex items-center gap-2 rounded-xl border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-[11px] text-amber-200">
                 <Cloud className="h-4 w-4 shrink-0" />
@@ -97,6 +112,46 @@ export default function LoginPage() {
                 </span>
               </div>
             )}
+
+            {/* One-tap Google OAuth */}
+            <button
+              type="button"
+              onClick={handleGoogleSignIn}
+              disabled={googleLoading || submitting}
+              className="inline-flex min-h-[42px] w-full items-center justify-center gap-2.5 rounded-xl border border-white/15 bg-white text-xs font-semibold text-slate-900 shadow-sm transition hover:bg-slate-100 disabled:opacity-50"
+            >
+              {googleLoading ? (
+                <Loader2 className="h-4 w-4 animate-spin text-slate-700" />
+              ) : (
+                <svg className="h-4 w-4" viewBox="0 0 24 24" aria-hidden="true">
+                  <path
+                    fill="#4285F4"
+                    d="M23.49 12.27c0-.79-.07-1.55-.2-2.27H12v4.3h6.44a5.5 5.5 0 0 1-2.39 3.61v3h3.87c2.26-2.08 3.57-5.15 3.57-8.64Z"
+                  />
+                  <path
+                    fill="#34A853"
+                    d="M12 24c3.24 0 5.96-1.07 7.95-2.91l-3.87-3a7.17 7.17 0 0 1-10.67-3.77H1.41v3.09A12 12 0 0 0 12 24Z"
+                  />
+                  <path
+                    fill="#FBBC05"
+                    d="M5.41 14.32a7.21 7.21 0 0 1 0-4.64V6.59H1.41a12 12 0 0 0 0 10.82l4-3.09Z"
+                  />
+                  <path
+                    fill="#EA4335"
+                    d="M12 4.77c1.76 0 3.35.61 4.59 1.8l3.44-3.44C17.95 1.19 15.23 0 12 0A12 12 0 0 0 1.41 6.59l4 3.09A7.16 7.16 0 0 1 12 4.77Z"
+                  />
+                </svg>
+              )}
+              Continue with Google
+            </button>
+
+            <div className="flex items-center gap-3 text-[11px] text-slate-500">
+              <div className="h-px flex-1 bg-white/10" />
+              <span>or use email</span>
+              <div className="h-px flex-1 bg-white/10" />
+            </div>
+
+            <form onSubmit={handleSubmit} className="space-y-3">
 
             {isSignUp && (
               <div>
@@ -191,7 +246,8 @@ export default function LoginPage() {
                 ? "Already have an account? Sign in"
                 : "Need an account? Create one"}
             </button>
-          </form>
+            </form>
+          </div>
         )}
       </div>
     </main>
