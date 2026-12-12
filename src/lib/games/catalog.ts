@@ -711,20 +711,7 @@ export const BUILT_IN_GAMES: GameDefinition[] = [
   },
 ];
 
-export const DEFAULT_ACTIVE_GAME_IDS: string[] = [
-  "routle-sf-muni",
-  "routle-nyc-subway",
-  "maptap",
-  "perceptle",
-  "dailyorbs",
-  "more-less",
-  "krillion",
-  "minute-cryptic",
-  "redactle",
-  "nyt-wordle",
-  "nyt-spelling-bee",
-  "linkedin-queens",
-];
+export const DEFAULT_ACTIVE_GAME_IDS: string[] = [];
 
 export const CATEGORY_META: Record<
   GameDefinition["category"],

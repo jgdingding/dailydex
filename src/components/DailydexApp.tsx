@@ -337,6 +337,7 @@ export function DailydexApp() {
                   setQuickLogTarget({ game, existingEntry })
                 }
                 onOpenDigest={() => setDigestOpen(true)}
+                onOpenCatalog={() => setActiveTab("catalog")}
                 onToast={showToast}
               />
             ) : activeTab === "friends" ? (

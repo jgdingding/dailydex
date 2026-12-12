@@ -36,7 +36,7 @@ import {
   syncUserGame,
 } from "@/lib/supabase/repository";
 
-const STORAGE_KEY = "dailydex_state_v4";
+const STORAGE_KEY = "dailydex_state_v5";
 const LOCAL_USER_ID = "local-player";
 
 const DEFAULT_LOCAL_USER: UserProfile = {

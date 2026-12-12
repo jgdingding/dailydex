@@ -34,6 +34,7 @@ interface TodayViewProps {
   onOpenPasteModal: (prefill?: string) => void;
   onOpenQuickLog: (game: GameDefinition, existingEntry?: DailyEntry) => void;
   onOpenDigest: () => void;
+  onOpenCatalog: () => void;
   onToast: (toast: string | ToastPayload) => void;
 }
 
@@ -43,6 +44,7 @@ export function TodayView({
   onOpenPasteModal,
   onOpenQuickLog,
   onOpenDigest,
+  onOpenCatalog,
   onToast,
 }: TodayViewProps) {
   const {
@@ -124,10 +126,11 @@ export function TodayView({
     dayEntries.length + unplayedGames.length,
     dayEntries.length
   );
+  const hasTrackedGames = activeGames.length > 0 || dayEntries.length > 0;
   const completionPct =
     totalTargetToday > 0
       ? Math.min(100, Math.round((dayEntries.length / totalTargetToday) * 100))
-      : 100;
+      : 0;
 
   const inlineParsed = useMemo(() => {
     if (!inlinePaste.trim()) return null;
@@ -274,16 +277,20 @@ export function TodayView({
                 )}
               </div>
               <h1 className="mt-2 text-xl font-bold tracking-tight text-white">
-                {unplayedGames.length === 0
-                  ? isToday
-                    ? "Full Daily Sweep Complete!"
-                    : `Full Sweep for ${dateLabel}!`
-                  : isToday
-                    ? `${unplayedGames.length} ${unplayedGames.length === 1 ? "game" : "games"} left in today's rotation`
-                    : `${unplayedGames.length} ${unplayedGames.length === 1 ? "game" : "games"} unlogged for ${dateLabel}`}
+                {!hasTrackedGames
+                  ? "Build your daily rotation"
+                  : unplayedGames.length === 0
+                    ? isToday
+                      ? "Full Daily Sweep Complete!"
+                      : `Full Sweep for ${dateLabel}!`
+                    : isToday
+                      ? `${unplayedGames.length} ${unplayedGames.length === 1 ? "game" : "games"} left in today's rotation`
+                      : `${unplayedGames.length} ${unplayedGames.length === 1 ? "game" : "games"} unlogged for ${dateLabel}`}
               </h1>
               <p className="mt-0.5 text-xs text-slate-400">
-                Paste share text below, Quick Log, or skip any game for the day.
+                {!hasTrackedGames
+                  ? "Paste a game result on the right (we'll add it automatically) or pick games in Catalog."
+                  : "Paste share text below, Quick Log, or skip any game for the day."}
               </p>
             </div>
           </div>
@@ -462,7 +469,36 @@ export function TodayView({
           </button>
         </div>
 
-        {unplayedGames.length === 0 ? (
+        {!hasTrackedGames ? (
+          <div className="flex flex-col items-center justify-center gap-3 rounded-2xl border border-dashed border-white/15 bg-[#111622]/70 p-8 text-center">
+            <p className="text-sm font-semibold text-white">
+              No games in your daily rotation yet
+            </p>
+            <p className="max-w-md text-xs text-slate-400">
+              Pick the games you actually play from the 44-game catalog (NYT,
+              LinkedIn, Routle, Listdle favorites, or import any Listdle link) —
+              or just paste your first score above and we&apos;ll track it automatically.
+            </p>
+            <div className="mt-1 flex flex-wrap justify-center gap-2">
+              <button
+                type="button"
+                onClick={onOpenCatalog}
+                className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-500 px-4 py-2 text-xs font-semibold text-slate-950 transition hover:bg-emerald-400"
+              >
+                <Plus className="h-3.5 w-3.5" />
+                Browse Catalog ({allGames.length} games)
+              </button>
+              <button
+                type="button"
+                onClick={() => onOpenPasteModal("")}
+                className="inline-flex items-center gap-1.5 rounded-xl border border-white/12 bg-white/5 px-4 py-2 text-xs font-medium text-slate-200 transition hover:bg-white/10"
+              >
+                <ClipboardPaste className="h-3.5 w-3.5" />
+                Paste a Result
+              </button>
+            </div>
+          </div>
+        ) : unplayedGames.length === 0 ? (
           <div className="rounded-2xl border border-emerald-500/25 bg-emerald-500/[0.06] p-6 text-center">
             <p className="text-sm font-semibold text-emerald-300">
               🎉{" "}

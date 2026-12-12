@@ -206,7 +206,7 @@ export async function fetchRemoteWorkspace(
 
   // First-time Supabase user: seed their default rotation automatically
   let activeGameIds: string[];
-  if (userGameRows.length === 0) {
+  if (userGameRows.length === 0 && DEFAULT_ACTIVE_GAME_IDS.length > 0) {
     activeGameIds = DEFAULT_ACTIVE_GAME_IDS;
     await supabase.from("user_games").upsert(
       DEFAULT_ACTIVE_GAME_IDS.map((gameId, idx) => ({
