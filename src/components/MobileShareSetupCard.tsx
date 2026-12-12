@@ -374,37 +374,36 @@ export function MobileShareSetupCard() {
                   </div>
                 )}
 
-                {/* Pre-Built Downloadable Apple Shortcut Template */}
+                {/* Pre-Built iCloud Apple Shortcut Template */}
                 <div className="space-y-3 rounded-2xl border border-violet-500/30 bg-gradient-to-br from-violet-500/[0.1] via-[#0b0f18] to-[#090b10] p-4">
                   <div className="flex flex-col justify-between gap-3 sm:flex-row sm:items-center">
                     <div>
                       <p className="text-xs font-bold text-white">
-                        2. Download the Ready-Made Apple Shortcut
+                        2. Install the Ready-Made Apple Shortcut
                       </p>
                       <p className="mt-0.5 text-[11px] text-slate-300">
-                        Skip building blocks by hand — import our pre-built{" "}
+                        Skip building blocks by hand — open our pre-built{" "}
                         <strong className="text-white">
                           Log to DailyDex
                         </strong>{" "}
-                        template directly into Apple Shortcuts.
+                        template straight in Apple Shortcuts.
                       </p>
                     </div>
                     <a
-                      href="/shortcuts/Log-to-DailyDex.shortcut"
-                      download="Log to DailyDex.shortcut"
+                      href="https://www.icloud.com/shortcuts/76ab77be528b48928c572bcc7bc9aca0"
+                      target="_blank"
+                      rel="noopener noreferrer"
                       className="inline-flex shrink-0 items-center justify-center gap-1.5 rounded-xl bg-violet-500 px-3.5 py-2 text-xs font-bold text-white shadow-lg shadow-violet-500/20 transition hover:bg-violet-400"
                     >
-                      <Download className="h-3.5 w-3.5" />
-                      Download Shortcut Template
+                      Add Shortcut Template
+                      <ExternalLink className="h-3.5 w-3.5" />
                     </a>
                   </div>
 
                   <ol className="list-decimal space-y-1.5 pl-4 text-[11px] text-slate-300">
                     <li>
-                      Tap <strong className="text-white">Download Shortcut Template</strong>{" "}
-                      above, then tap the downloaded file in Safari&apos;s
-                      Downloads menu to open it in{" "}
-                      <strong className="text-white">Shortcuts</strong> and tap{" "}
+                      Tap <strong className="text-white">Add Shortcut Template</strong>{" "}
+                      above to open iCloud Shortcuts, then tap{" "}
                       <strong className="text-white">Add Shortcut</strong>.
                     </li>
                     <li>
