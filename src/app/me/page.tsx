@@ -2,10 +2,10 @@
 
 import React, { useEffect, useState } from "react";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
 import {
   ArrowLeft,
   Check,
+  Cloud,
   Copy,
   Database,
   Download,
@@ -21,12 +21,11 @@ import { MobileShareSetupCard } from "@/components/MobileShareSetupCard";
 const AVATAR_OPTIONS = ["🧩", "🦊", "🐙", "🐝", "🚀", "🦉", "🐼", "🌱", "🎯", "⚡"];
 
 export default function MeProfilePage() {
-  const router = useRouter();
   const {
     ready,
-    isAuthenticated,
     isSupabaseReady,
     isLiveSupabaseSession,
+    cloudUserEmail,
     currentUser,
     allUsers,
     myEntries,
@@ -54,16 +53,10 @@ export default function MeProfilePage() {
     setTagline(currentUser.tagline ?? "");
   }, [currentUser]);
 
-  useEffect(() => {
-    if (ready && !isAuthenticated) {
-      router.replace("/login");
-    }
-  }, [ready, isAuthenticated, router]);
-
-  if (!ready || !isAuthenticated) {
+  if (!ready) {
     return (
       <div className="flex min-h-screen items-center justify-center bg-[#090b10] text-sm text-slate-400">
-        Loading account…
+        Loading profile…
       </div>
     );
   }
@@ -113,7 +106,6 @@ export default function MeProfilePage() {
 
   const handleSignOut = async () => {
     await signOut();
-    router.push("/login");
   };
 
   return (
@@ -129,14 +121,24 @@ export default function MeProfilePage() {
             Back to Dailydex
           </Link>
 
-          <button
-            type="button"
-            onClick={handleSignOut}
-            className="inline-flex items-center gap-1.5 rounded-xl border border-rose-500/30 bg-rose-500/15 px-3.5 py-2 text-xs font-semibold text-rose-200 transition hover:bg-rose-500/25"
-          >
-            <LogOut className="h-3.5 w-3.5" />
-            Sign Out
-          </button>
+          {isLiveSupabaseSession ? (
+            <button
+              type="button"
+              onClick={handleSignOut}
+              className="inline-flex items-center gap-1.5 rounded-xl border border-rose-500/30 bg-rose-500/15 px-3.5 py-2 text-xs font-semibold text-rose-200 transition hover:bg-rose-500/25"
+            >
+              <LogOut className="h-3.5 w-3.5" />
+              Sign Out
+            </button>
+          ) : (
+            <Link
+              href="/login"
+              className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-500 px-3.5 py-2 text-xs font-semibold text-slate-950 transition hover:bg-emerald-400"
+            >
+              <Cloud className="h-3.5 w-3.5" />
+              Sign In to Sync
+            </Link>
+          )}
         </div>
 
         {/* Profile Banner */}
@@ -213,7 +215,9 @@ export default function MeProfilePage() {
                   : "Local Storage Mode"}
             </span>
             <span className="text-[11px] text-slate-500">
-              Route: <code className="font-mono text-slate-400">/me</code>
+              {isLiveSupabaseSession && cloudUserEmail
+                ? cloudUserEmail
+                : "Saved locally on this device"}
             </span>
           </div>
         </section>

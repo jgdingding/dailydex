@@ -135,6 +135,32 @@ export interface RemoteWorkspaceSnapshot {
   skippedGames: SkippedGame[];
 }
 
+export async function ensureUserProfile(
+  supabase: SupabaseClient,
+  user: { id: string; email?: string | null; fullName?: string | null }
+): Promise<void> {
+  const baseHandle = (user.email ?? "player")
+    .split("@")[0]
+    .toLowerCase()
+    .replace(/[^a-z0-9._-]/g, "");
+  const cleanHandle = `${baseHandle || "player"}_${user.id.slice(0, 4)}`;
+  const displayName =
+    user.fullName?.trim() ||
+    (baseHandle
+      ? baseHandle.charAt(0).toUpperCase() + baseHandle.slice(1)
+      : "Player");
+
+  await supabase.from("profiles").upsert(
+    {
+      id: user.id,
+      username: cleanHandle,
+      display_name: displayName,
+      avatar_emoji: "🧩",
+    },
+    { onConflict: "id", ignoreDuplicates: true }
+  );
+}
+
 export async function fetchRemoteWorkspace(
   supabase: SupabaseClient,
   userId: string

@@ -2,7 +2,6 @@
 
 import React, { useEffect, useState } from "react";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
 import {
   BarChart3,
   CalendarDays,
@@ -10,6 +9,7 @@ import {
   ChevronLeft,
   ChevronRight,
   ClipboardPaste,
+  Cloud,
   Grid2X2,
   LayoutGrid,
   LogOut,
@@ -38,8 +38,7 @@ export interface ToastPayload {
 }
 
 export function DailydexApp() {
-  const router = useRouter();
-  const { ready, isAuthenticated, todayKey, currentUser, signOut } =
+  const { ready, isLiveSupabaseSession, todayKey, currentUser, signOut } =
     useDailydex();
   const [activeTab, setActiveTab] = useState<TabId>("today");
   const [selectedDate, setSelectedDate] = useState<string>(todayKey);
@@ -52,12 +51,6 @@ export function DailydexApp() {
   const [digestOpen, setDigestOpen] = useState(false);
   const [accountMenuOpen, setAccountMenuOpen] = useState(false);
   const [toast, setToast] = useState<ToastPayload | null>(null);
-
-  useEffect(() => {
-    if (ready && !isAuthenticated) {
-      router.replace("/login");
-    }
-  }, [ready, isAuthenticated, router]);
 
   // Honor /?date=YYYY-MM-DD deep links (e.g. from /share confirmation)
   useEffect(() => {
@@ -216,8 +209,19 @@ export function DailydexApp() {
                   />
                   <div className="absolute right-0 z-50 mt-2 w-52 overflow-hidden rounded-2xl border border-white/10 bg-[#111622] p-1.5 shadow-2xl">
                     <div className="border-b border-white/8 px-3 py-2">
-                      <div className="text-xs font-semibold text-white">
-                        {currentUser.displayName}
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="truncate text-xs font-semibold text-white">
+                          {currentUser.displayName}
+                        </span>
+                        <span
+                          className={`shrink-0 rounded-full px-1.5 py-0.5 text-[9px] font-semibold ${
+                            isLiveSupabaseSession
+                              ? "bg-emerald-500/20 text-emerald-300"
+                              : "bg-white/8 text-slate-400"
+                          }`}
+                        >
+                          {isLiveSupabaseSession ? "Synced" : "Local"}
+                        </span>
                       </div>
                       <div className="font-mono text-[11px] text-slate-400">
                         @{currentUser.username}
@@ -231,18 +235,29 @@ export function DailydexApp() {
                       <User className="h-3.5 w-3.5 text-emerald-400" />
                       Profile &amp; Settings
                     </Link>
-                    <button
-                      type="button"
-                      onClick={async () => {
-                        setAccountMenuOpen(false);
-                        await signOut();
-                        router.push("/login");
-                      }}
-                      className="flex w-full items-center gap-2 rounded-xl px-3 py-2 text-left text-xs text-rose-300 transition hover:bg-rose-500/15"
-                    >
-                      <LogOut className="h-3.5 w-3.5" />
-                      Sign Out
-                    </button>
+                    {isLiveSupabaseSession ? (
+                      <button
+                        type="button"
+                        onClick={async () => {
+                          setAccountMenuOpen(false);
+                          await signOut();
+                          showToast("Signed out — switched back to Local Mode");
+                        }}
+                        className="flex w-full items-center gap-2 rounded-xl px-3 py-2 text-left text-xs text-rose-300 transition hover:bg-rose-500/15"
+                      >
+                        <LogOut className="h-3.5 w-3.5" />
+                        Sign Out
+                      </button>
+                    ) : (
+                      <Link
+                        href="/login"
+                        onClick={() => setAccountMenuOpen(false)}
+                        className="flex items-center gap-2 rounded-xl px-3 py-2 text-xs text-emerald-300 transition hover:bg-emerald-500/15"
+                      >
+                        <Cloud className="h-3.5 w-3.5" />
+                        Sign In to Sync
+                      </Link>
+                    )}
                   </div>
                 </>
               )}
@@ -253,7 +268,7 @@ export function DailydexApp() {
 
       {/* Main Content */}
       <main className="relative mx-auto max-w-7xl px-4 py-6 sm:px-6">
-        {!ready || !isAuthenticated ? (
+        {!ready ? (
           <div className="flex h-64 items-center justify-center text-sm text-slate-400">
             Loading Dailydex…
           </div>
