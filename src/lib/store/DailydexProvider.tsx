@@ -81,6 +81,7 @@ interface DailydexContextValue {
   isSupabaseReady: boolean;
   isLiveSupabaseSession: boolean;
   cloudUserEmail: string | null;
+  syncError: string | null;
   currentUser: UserProfile;
   allUsers: UserProfile[];
   customGames: GameDefinition[];
@@ -111,7 +112,7 @@ interface DailydexContextValue {
     patch: Partial<
       Pick<UserProfile, "displayName" | "username" | "avatarEmoji" | "tagline">
     >
-  ) => void;
+  ) => Promise<{ ok: boolean; error?: string }>;
   signInWithSupabasePassword: (
     email: string,
     password: string
@@ -177,33 +178,41 @@ export function DailydexProvider({ children }: { children: React.ReactNode }) {
   const [ready, setReady] = useState(false);
   const [isLiveSupabaseSession, setIsLiveSupabaseSession] = useState(false);
   const [cloudUserEmail, setCloudUserEmail] = useState<string | null>(null);
+  const [syncError, setSyncError] = useState<string | null>(null);
   const [state, setState] = useState<PersistedState>(() => createCleanState());
   const liveSessionRef = useRef(false);
+  const hydratedUserIdRef = useRef<string | null>(null);
 
   const hydrateCloudSession = useCallback(
-    async (user: {
-      id: string;
-      email?: string | null;
-      user_metadata?: Record<string, unknown>;
-    }) => {
+    async (
+      user: {
+        id: string;
+        email?: string | null;
+        user_metadata?: Record<string, unknown>;
+      },
+      force = false
+    ) => {
       const supabase = getSupabaseClient();
       if (!supabase) return;
+      if (!force && hydratedUserIdRef.current === user.id) return;
+      hydratedUserIdRef.current = user.id;
 
       const fullName =
         typeof user.user_metadata?.full_name === "string"
           ? user.user_metadata.full_name
           : null;
 
-      await ensureUserProfile(supabase, {
+      const ensured = await ensureUserProfile(supabase, {
         id: user.id,
         email: user.email,
         fullName,
       });
 
-      const snapshot = await fetchRemoteWorkspace(supabase, user.id);
+      const { snapshot, error } = await fetchRemoteWorkspace(supabase, user.id);
       liveSessionRef.current = true;
       setIsLiveSupabaseSession(true);
       setCloudUserEmail(user.email ?? null);
+      setSyncError(error ?? (ensured.ok ? null : ensured.error ?? null));
 
       const fallbackProfile: UserProfile = {
         id: user.id,
@@ -260,14 +269,18 @@ export function DailydexProvider({ children }: { children: React.ReactNode }) {
 
     const {
       data: { subscription },
-    } = supabase.auth.onAuthStateChange((_event, session) => {
+    } = supabase.auth.onAuthStateChange((event, session) => {
       if (!mounted) return;
       if (session?.user) {
+        // Never overwrite active state on routine token refreshes
+        if (event === "TOKEN_REFRESHED") return;
         void hydrateCloudSession(session.user);
-      } else {
+      } else if (event === "SIGNED_OUT") {
+        hydratedUserIdRef.current = null;
         liveSessionRef.current = false;
         setIsLiveSupabaseSession(false);
         setCloudUserEmail(null);
+        setSyncError(null);
         setState(loadLocalState());
       }
     });
@@ -631,34 +644,69 @@ export function DailydexProvider({ children }: { children: React.ReactNode }) {
   );
 
   const updateProfile = useCallback(
-    (
+    async (
       patch: Partial<
         Pick<
           UserProfile,
           "displayName" | "username" | "avatarEmoji" | "tagline"
         >
       >
-    ) => {
-      const cleanPatch = {
-        ...patch,
-        ...(patch.username !== undefined
-          ? {
-              username: patch.username.trim().replace(/^@/, "").toLowerCase(),
-            }
-          : {}),
-      };
+    ): Promise<{ ok: boolean; error?: string }> => {
+      const nextDisplayName = (
+        patch.displayName ?? currentUser.displayName
+      ).trim();
+      const nextUsername = (patch.username ?? currentUser.username)
+        .trim()
+        .replace(/^@/, "")
+        .toLowerCase();
+      const nextEmoji = patch.avatarEmoji ?? currentUser.avatarEmoji;
+      const nextTagline = (patch.tagline ?? currentUser.tagline ?? "").trim();
+
+      if (!nextDisplayName) {
+        return { ok: false, error: "Display name cannot be empty." };
+      }
+      if (!nextUsername || !/^[a-z0-9._-]{2,30}$/.test(nextUsername)) {
+        return {
+          ok: false,
+          error:
+            "Handle must be 2–30 characters (letters, numbers, ., _, or -).",
+        };
+      }
+
+      const supabase = getSupabaseClient();
+      if (supabase && liveSessionRef.current) {
+        const res = await syncUpdateProfile(supabase, currentUser.id, {
+          displayName: nextDisplayName,
+          username: nextUsername,
+          avatarEmoji: nextEmoji,
+          tagline: nextTagline,
+        });
+        if (!res.ok) {
+          const msg = res.error || "Failed to save profile to Supabase.";
+          setSyncError(msg);
+          return { ok: false, error: msg };
+        }
+        setSyncError(null);
+      }
+
       setState((prev) => ({
         ...prev,
         users: prev.users.map((u) =>
-          u.id === currentUser.id ? { ...u, ...cleanPatch } : u
+          u.id === currentUser.id
+            ? {
+                ...u,
+                displayName: nextDisplayName,
+                username: nextUsername,
+                avatarEmoji: nextEmoji,
+                tagline: nextTagline,
+              }
+            : u
         ),
       }));
-      const supabase = getSupabaseClient();
-      if (supabase && liveSessionRef.current) {
-        void syncUpdateProfile(supabase, currentUser.id, cleanPatch);
-      }
+
+      return { ok: true };
     },
-    [currentUser.id]
+    [currentUser]
   );
 
   const signInWithSupabasePassword = useCallback(
@@ -680,7 +728,7 @@ export function DailydexProvider({ children }: { children: React.ReactNode }) {
       });
       if (error) return { ok: false, message: error.message };
       if (data.user) {
-        await hydrateCloudSession(data.user);
+        await hydrateCloudSession(data.user, true);
       }
       return { ok: true, message: "Signed in and synced!" };
     },
@@ -711,7 +759,7 @@ export function DailydexProvider({ children }: { children: React.ReactNode }) {
       });
       if (error) return { ok: false, message: error.message };
       if (data.session && data.user) {
-        await hydrateCloudSession(data.user);
+        await hydrateCloudSession(data.user, true);
         return { ok: true, message: "Account created & signed in!" };
       }
       return {
@@ -745,9 +793,11 @@ export function DailydexProvider({ children }: { children: React.ReactNode }) {
     if (supabase) {
       await supabase.auth.signOut();
     }
+    hydratedUserIdRef.current = null;
     liveSessionRef.current = false;
     setIsLiveSupabaseSession(false);
     setCloudUserEmail(null);
+    setSyncError(null);
     setState(loadLocalState());
   }, []);
 
@@ -772,6 +822,7 @@ export function DailydexProvider({ children }: { children: React.ReactNode }) {
       isSupabaseReady: isSupabaseConfigured,
       isLiveSupabaseSession,
       cloudUserEmail,
+      syncError,
       currentUser,
       allUsers: state.users,
       customGames: state.customGames,
@@ -808,6 +859,7 @@ export function DailydexProvider({ children }: { children: React.ReactNode }) {
       todayKey,
       isLiveSupabaseSession,
       cloudUserEmail,
+      syncError,
       currentUser,
       state.users,
       state.customGames,

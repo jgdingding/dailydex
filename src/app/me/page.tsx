@@ -24,6 +24,7 @@ export default function MeProfilePage() {
     isSupabaseReady,
     isLiveSupabaseSession,
     cloudUserEmail,
+    syncError,
     currentUser,
     myEntries,
     friends,
@@ -39,15 +40,26 @@ export default function MeProfilePage() {
   const [username, setUsername] = useState(currentUser.username);
   const [avatarEmoji, setAvatarEmoji] = useState(currentUser.avatarEmoji);
   const [tagline, setTagline] = useState(currentUser.tagline ?? "");
-  const [savedNotice, setSavedNotice] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [saveFeedback, setSaveFeedback] = useState<{
+    ok: boolean;
+    text: string;
+  } | null>(null);
   const [copiedHandle, setCopiedHandle] = useState(false);
 
+  // Sync form fields only when the underlying profile values actually change
   useEffect(() => {
     setDisplayName(currentUser.displayName);
     setUsername(currentUser.username);
     setAvatarEmoji(currentUser.avatarEmoji);
     setTagline(currentUser.tagline ?? "");
-  }, [currentUser]);
+  }, [
+    currentUser.id,
+    currentUser.displayName,
+    currentUser.username,
+    currentUser.avatarEmoji,
+    currentUser.tagline,
+  ]);
 
   if (!ready) {
     return (
@@ -59,16 +71,29 @@ export default function MeProfilePage() {
 
   const streak = computeOverallStreak(myEntries, todayKey);
 
-  const handleSaveProfile = (e: React.FormEvent) => {
+  const handleSaveProfile = async (e: React.FormEvent) => {
     e.preventDefault();
-    updateProfile({
-      displayName: displayName.trim() || currentUser.displayName,
-      username: username.trim() || currentUser.username,
-      avatarEmoji,
-      tagline: tagline.trim(),
-    });
-    setSavedNotice(true);
-    setTimeout(() => setSavedNotice(false), 1800);
+    setSaving(true);
+    setSaveFeedback(null);
+    try {
+      const res = await updateProfile({
+        displayName: displayName.trim(),
+        username: username.trim(),
+        avatarEmoji,
+        tagline: tagline.trim(),
+      });
+      if (res.ok) {
+        setSaveFeedback({ ok: true, text: "Saved!" });
+        setTimeout(() => setSaveFeedback(null), 2200);
+      } else {
+        setSaveFeedback({
+          ok: false,
+          text: res.error ?? "Failed to save profile.",
+        });
+      }
+    } finally {
+      setSaving(false);
+    }
   };
 
   const handleCopyHandle = async () => {
@@ -218,6 +243,21 @@ export default function MeProfilePage() {
           </div>
         </section>
 
+        {/* Real Supabase Sync Error Banner (never fail silently!) */}
+        {syncError && (
+          <div className="mb-6 rounded-2xl border border-rose-500/35 bg-rose-500/10 p-4 text-xs text-rose-200">
+            <strong className="font-semibold text-rose-100">
+              Supabase Sync Error:
+            </strong>{" "}
+            {syncError}
+            <p className="mt-1 text-[11px] text-rose-200/80">
+              Make sure you&apos;ve run the latest{" "}
+              <code className="font-mono">supabase/schema.sql</code> in your
+              Supabase SQL Editor.
+            </p>
+          </div>
+        )}
+
         {/* Edit Profile Form */}
         <form
           onSubmit={handleSaveProfile}
@@ -297,17 +337,26 @@ export default function MeProfilePage() {
             </div>
           </div>
 
+          {saveFeedback && !saveFeedback.ok && (
+            <p className="rounded-xl border border-rose-500/35 bg-rose-500/15 px-3 py-2 text-xs text-rose-200">
+              {saveFeedback.text}
+            </p>
+          )}
+
           <div className="flex flex-wrap items-center justify-between gap-3 border-t border-white/8 pt-4">
             <div className="flex items-center gap-3">
               <button
                 type="submit"
-                className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-500 px-4 py-2 text-xs font-semibold text-slate-950 transition hover:bg-emerald-400"
+                disabled={saving}
+                className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-500 px-4 py-2 text-xs font-semibold text-slate-950 transition hover:bg-emerald-400 disabled:opacity-50"
               >
                 <Check className="h-4 w-4" />
-                Save Profile
+                {saving ? "Saving…" : "Save Profile"}
               </button>
-              {savedNotice && (
-                <span className="text-xs text-emerald-300">Saved!</span>
+              {saveFeedback?.ok && (
+                <span className="text-xs font-medium text-emerald-300">
+                  {saveFeedback.text}
+                </span>
               )}
             </div>
 

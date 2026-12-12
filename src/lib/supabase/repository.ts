@@ -16,7 +16,8 @@ interface ProfileRow {
   display_name: string;
   avatar_emoji: string;
   accent_color: string;
-  tagline: string | null;
+  tagline?: string | null;
+  bio?: string | null;
 }
 
 interface GameRow {
@@ -78,7 +79,7 @@ function mapProfile(row: ProfileRow, currentUserId: string): UserProfile {
     displayName: row.display_name,
     avatarEmoji: row.avatar_emoji || "🧩",
     accentColor: row.accent_color || "#10b981",
-    tagline: row.tagline ?? "",
+    tagline: row.tagline ?? row.bio ?? "",
     isCurrentUser: row.id === currentUserId,
   };
 }
@@ -138,7 +139,7 @@ export interface RemoteWorkspaceSnapshot {
 export async function ensureUserProfile(
   supabase: SupabaseClient,
   user: { id: string; email?: string | null; fullName?: string | null }
-): Promise<void> {
+): Promise<{ ok: boolean; error?: string }> {
   const baseHandle = (user.email ?? "player")
     .split("@")[0]
     .toLowerCase()
@@ -150,7 +151,7 @@ export async function ensureUserProfile(
       ? baseHandle.charAt(0).toUpperCase() + baseHandle.slice(1)
       : "Player");
 
-  await supabase.from("profiles").upsert(
+  const { error } = await supabase.from("profiles").upsert(
     {
       id: user.id,
       username: cleanHandle,
@@ -159,12 +160,17 @@ export async function ensureUserProfile(
     },
     { onConflict: "id", ignoreDuplicates: true }
   );
+
+  if (error) {
+    return { ok: false, error: error.message };
+  }
+  return { ok: true };
 }
 
 export async function fetchRemoteWorkspace(
   supabase: SupabaseClient,
   userId: string
-): Promise<RemoteWorkspaceSnapshot | null> {
+): Promise<{ snapshot: RemoteWorkspaceSnapshot | null; error?: string }> {
   const [
     profilesRes,
     customGamesRes,
@@ -192,7 +198,7 @@ export async function fetchRemoteWorkspace(
   ]);
 
   if (profilesRes.error) {
-    return null;
+    return { snapshot: null, error: profilesRes.error.message };
   }
 
   const users = ((profilesRes.data ?? []) as ProfileRow[]).map((p) =>
@@ -204,7 +210,6 @@ export async function fetchRemoteWorkspace(
     is_active: boolean;
   }>;
 
-  // First-time Supabase user: seed their default rotation automatically
   let activeGameIds: string[];
   if (userGameRows.length === 0 && DEFAULT_ACTIVE_GAME_IDS.length > 0) {
     activeGameIds = DEFAULT_ACTIVE_GAME_IDS;
@@ -243,13 +248,23 @@ export async function fetchRemoteWorkspace(
     date: s.skip_date,
   }));
 
+  const firstError =
+    customGamesRes.error?.message ||
+    userGamesRes.error?.message ||
+    entriesRes.error?.message ||
+    friendshipsRes.error?.message ||
+    skippedRes.error?.message;
+
   return {
-    users,
-    customGames,
-    activeGameIds,
-    entries,
-    friendships,
-    skippedGames,
+    snapshot: {
+      users,
+      customGames,
+      activeGameIds,
+      entries,
+      friendships,
+      skippedGames,
+    },
+    error: firstError,
   };
 }
 
@@ -372,18 +387,53 @@ export async function syncDeleteCustomGame(
 export async function syncUpdateProfile(
   supabase: SupabaseClient,
   userId: string,
-  patch: Partial<
-    Pick<UserProfile, "displayName" | "username" | "avatarEmoji" | "tagline">
-  >
-) {
-  const payload: Record<string, string> = {};
-  if (patch.displayName !== undefined) payload.display_name = patch.displayName;
-  if (patch.username !== undefined) payload.username = patch.username;
-  if (patch.avatarEmoji !== undefined) payload.avatar_emoji = patch.avatarEmoji;
-  if (patch.tagline !== undefined) payload.tagline = patch.tagline;
-  if (Object.keys(payload).length === 0) return;
+  fullProfile: {
+    displayName: string;
+    username: string;
+    avatarEmoji: string;
+    tagline: string;
+  }
+): Promise<{ ok: boolean; error?: string }> {
+  const payload = {
+    id: userId,
+    display_name: fullProfile.displayName,
+    username: fullProfile.username,
+    avatar_emoji: fullProfile.avatarEmoji,
+    tagline: fullProfile.tagline,
+  };
 
-  await supabase.from("profiles").update(payload).eq("id", userId);
+  const { error } = await supabase
+    .from("profiles")
+    .upsert(payload, { onConflict: "id" })
+    .select("id")
+    .single();
+
+  if (!error) {
+    return { ok: true };
+  }
+
+  // Fallback for schemas that used `bio` instead of `tagline`
+  if (/tagline/i.test(error.message)) {
+    const retry = await supabase
+      .from("profiles")
+      .upsert(
+        {
+          id: userId,
+          display_name: fullProfile.displayName,
+          username: fullProfile.username,
+          avatar_emoji: fullProfile.avatarEmoji,
+          bio: fullProfile.tagline,
+        },
+        { onConflict: "id" }
+      )
+      .select("id")
+      .single();
+
+    if (!retry.error) return { ok: true };
+    return { ok: false, error: retry.error.message };
+  }
+
+  return { ok: false, error: error.message };
 }
 
 export async function syncAddFriendship(
