@@ -184,36 +184,122 @@ export function MobileShareSetupCard() {
             </ol>
           </div>
         ) : (
-          <div className="space-y-3 rounded-xl border border-white/8 bg-[#0b0f18] p-4 text-xs leading-relaxed text-slate-300">
-            <p className="text-slate-400">
-              First add Dailydex to your Home Screen via Safari{" "}
-              <strong className="text-slate-200">Share → Add to Home Screen</strong>.
-              Because iOS Safari doesn&apos;t support Web Share Target for PWAs yet,
-              this 20-second Apple Shortcut adds{" "}
+          <div className="space-y-4 rounded-xl border border-white/8 bg-[#0b0f18] p-4 text-xs leading-relaxed text-slate-300">
+            <p className="text-slate-300">
+              Build this 4-block Shortcut once in Apple&apos;s{" "}
+              <strong className="text-white">Shortcuts</strong> app so{" "}
               <strong className="text-white">&ldquo;Log to Dailydex&rdquo;</strong>{" "}
-              directly into your iPhone Share Sheet:
+              appears in your iPhone Share Sheet.
             </p>
-            <ol className="list-decimal space-y-1.5 pl-4 text-slate-300">
-              <li>
-                Open the <strong className="text-white">Shortcuts</strong> app →
-                tap <strong className="text-white">+</strong> → enable{" "}
-                <strong className="text-white">Show in Share Sheet</strong>{" "}
-                (accept Text &amp; URLs).
-              </li>
-              <li>
-                Add action <strong className="text-white">URL Encode</strong>{" "}
-                with <code className="font-mono text-emerald-300">Shortcut Input</code>.
-              </li>
-              <li>
-                Add action <strong className="text-white">Open URLs</strong> set
-                to your prefix below followed by{" "}
-                <code className="font-mono text-emerald-300">URL Encoded Text</code>:
-              </li>
-            </ol>
 
+            {/* Visual Apple Shortcuts Blueprint */}
+            <div className="space-y-2 rounded-2xl border border-white/10 bg-[#090b10] p-3.5">
+              <div className="mb-1 flex items-center justify-between text-[11px]">
+                <span className="font-semibold text-white">
+                  Shortcuts App Visual Blueprint
+                </span>
+                <span className="rounded-full bg-white/8 px-2 py-0.5 text-[10px] text-slate-400">
+                  Tap ⓘ at bottom → Show in Share Sheet
+                </span>
+              </div>
+
+              {/* Block 1: Receive */}
+              <div className="rounded-xl border border-sky-500/25 bg-[#121826] px-3 py-2.5">
+                <div className="flex flex-wrap items-center gap-1.5 text-xs">
+                  <span className="inline-flex h-5 w-5 items-center justify-center rounded-md bg-sky-500/20 text-[11px]">
+                    📥
+                  </span>
+                  <span className="text-slate-300">Receive</span>
+                  <span className="rounded-md bg-sky-500/20 px-1.5 py-0.5 font-medium text-sky-200">
+                    Text, Rich Text, and URLs
+                  </span>
+                  <span className="text-slate-300">input from</span>
+                  <span className="rounded-md bg-sky-500/20 px-1.5 py-0.5 font-medium text-sky-200">
+                    Share Sheet
+                  </span>
+                </div>
+              </div>
+
+              <div className="pl-5 text-[10px] text-slate-600">↓</div>
+
+              {/* Block 2: Combine Text */}
+              <div className="rounded-xl border border-amber-500/25 bg-[#121826] px-3 py-2.5">
+                <div className="flex flex-wrap items-center gap-1.5 text-xs">
+                  <span className="inline-flex h-5 w-5 items-center justify-center rounded-md bg-amber-500/20 text-[11px]">
+                    📝
+                  </span>
+                  <span className="font-medium text-white">Combine</span>
+                  <span className="rounded-md bg-sky-500/20 px-1.5 py-0.5 font-medium text-sky-200">
+                    Shortcut Input
+                  </span>
+                  <span className="text-slate-300">with</span>
+                  <span className="rounded-md bg-amber-500/20 px-1.5 py-0.5 font-medium text-amber-200">
+                    New Lines
+                  </span>
+                </div>
+              </div>
+
+              <div className="pl-5 text-[10px] text-slate-600">↓</div>
+
+              {/* Block 3: URL Encode */}
+              <div className="rounded-xl border border-indigo-500/25 bg-[#121826] px-3 py-2.5">
+                <div className="flex flex-wrap items-center gap-1.5 text-xs">
+                  <span className="inline-flex h-5 w-5 items-center justify-center rounded-md bg-indigo-500/20 text-[11px]">
+                    🔗
+                  </span>
+                  <span className="font-medium text-white">URL</span>
+                  <span className="rounded-md bg-indigo-500/20 px-1.5 py-0.5 font-medium text-indigo-200">
+                    Encode
+                  </span>
+                  <span className="rounded-md bg-amber-500/20 px-1.5 py-0.5 font-medium text-amber-200">
+                    Combined Text
+                  </span>
+                </div>
+              </div>
+
+              <div className="pl-5 text-[10px] text-slate-600">↓</div>
+
+              {/* Block 4: URL */}
+              <div className="rounded-xl border border-emerald-500/35 bg-[#121826] px-3 py-2.5">
+                <div className="flex flex-wrap items-center gap-1 text-xs">
+                  <span className="mr-0.5 inline-flex h-5 w-5 items-center justify-center rounded-md bg-emerald-500/20 text-[11px]">
+                    🌐
+                  </span>
+                  <span className="mr-1 font-medium text-white">URL</span>
+                  <span className="inline-flex flex-wrap items-center rounded-md bg-[#090b10] px-2 py-1 font-mono text-[11px]">
+                    <span className="text-emerald-300">{shortcutTemplate}</span>
+                    <span className="rounded bg-indigo-500/30 px-1 py-0.5 font-sans text-[10px] font-semibold text-indigo-200">
+                      URL Encoded Text
+                    </span>
+                  </span>
+                </div>
+                <p className="mt-1.5 text-[11px] font-medium text-amber-300">
+                  ⚠️ Delete any auto-inserted space between{" "}
+                  <code className="font-mono">text=</code> and the{" "}
+                  <code className="font-mono">URL Encoded Text</code> pill!
+                </p>
+              </div>
+
+              <div className="pl-5 text-[10px] text-slate-600">↓</div>
+
+              {/* Block 5: Open URLs */}
+              <div className="rounded-xl border border-sky-500/25 bg-[#121826] px-3 py-2.5">
+                <div className="flex flex-wrap items-center gap-1.5 text-xs">
+                  <span className="inline-flex h-5 w-5 items-center justify-center rounded-md bg-sky-500/20 text-[11px]">
+                    🧭
+                  </span>
+                  <span className="font-medium text-white">Open</span>
+                  <span className="rounded-md bg-emerald-500/20 px-1.5 py-0.5 font-medium text-emerald-200">
+                    URL
+                  </span>
+                </div>
+              </div>
+            </div>
+
+            {/* Copy Prefix Box */}
             <div className="flex flex-wrap items-center gap-2 rounded-xl border border-white/10 bg-[#090b10] px-3 py-2">
               <code className="flex-1 truncate font-mono text-[11px] text-emerald-300">
-                {shortcutTemplate}[URL Encoded Text]
+                {shortcutTemplate}
               </code>
               <button
                 type="button"
@@ -228,10 +314,22 @@ export function MobileShareSetupCard() {
                 ) : (
                   <>
                     <Copy className="h-3 w-3" />
-                    Copy Prefix
+                    Copy URL Prefix
                   </>
                 )}
               </button>
+            </div>
+
+            {/* iOS Safari vs Home Screen App Note */}
+            <div className="rounded-xl border border-sky-500/20 bg-sky-500/[0.06] px-3 py-2.5 text-[11px] leading-relaxed text-slate-300">
+              <strong className="text-sky-200">Why does it open Safari?</strong>{" "}
+              Apple iOS does not allow Shortcuts to launch Home Screen web apps
+              directly, so{" "}
+              <strong className="text-white">Open URLs</strong> always opens
+              Safari. Sign in to Dailydex once in{" "}
+              <strong className="text-white">Safari</strong> too — any score
+              logged through the Shortcut syncs immediately to the cloud and
+              appears in your Home Screen app automatically.
             </div>
           </div>
         )}
