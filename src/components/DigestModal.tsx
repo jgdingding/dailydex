@@ -4,6 +4,12 @@ import React, { useEffect, useMemo, useRef, useState } from "react";
 import { Check, Copy, Send, Share2, X } from "lucide-react";
 import { useDailydex } from "@/lib/store/DailydexProvider";
 import { buildDailyDigest } from "@/lib/digest/format";
+import {
+  DEFAULT_DIGEST_PREFS,
+  loadDigestPreferences,
+  saveDigestPreferences,
+  type DigestPreferences,
+} from "@/lib/digest/preferences";
 import { computeOverallStreak } from "@/lib/analytics/stats";
 import type { DigestFormat } from "@/types/dailydex";
 
@@ -22,15 +28,23 @@ export function DigestModal({
 }: DigestModalProps) {
   const { myEntries, skippedGames, gamesById, activeGames, todayKey } =
     useDailydex();
-  const [format, setFormat] = useState<DigestFormat>("compact");
-  const [includeLinks, setIncludeLinks] = useState(true);
-  const [includeStreak, setIncludeStreak] = useState(true);
-  const [includeUnplayedCount, setIncludeUnplayedCount] = useState(true);
+  const [prefs, setPrefs] = useState<DigestPreferences>(DEFAULT_DIGEST_PREFS);
   const [copiedNow, setCopiedNow] = useState(false);
   const [canNativeShare, setCanNativeShare] = useState(false);
   const copyTimerRef = useRef<number | null>(null);
 
+  const { format, includeLinks, includeStreak, includeUnplayedCount } = prefs;
+
+  const updatePrefs = (patch: Partial<DigestPreferences>) => {
+    setPrefs((prev) => {
+      const next = { ...prev, ...patch };
+      saveDigestPreferences(next);
+      return next;
+    });
+  };
+
   useEffect(() => {
+    setPrefs(loadDigestPreferences());
     setCanNativeShare(
       typeof navigator !== "undefined" && typeof navigator.share === "function"
     );
@@ -40,6 +54,12 @@ export function DigestModal({
       }
     };
   }, []);
+
+  useEffect(() => {
+    if (open) {
+      setPrefs(loadDigestPreferences());
+    }
+  }, [open]);
 
   const streak = useMemo(
     () => computeOverallStreak(myEntries, todayKey).current,
@@ -182,7 +202,7 @@ export function DigestModal({
                 <button
                   key={opt.id}
                   type="button"
-                  onClick={() => setFormat(opt.id)}
+                  onClick={() => updatePrefs({ format: opt.id as DigestFormat })}
                   className={`rounded-xl border px-3 py-2.5 text-left transition ${
                     format === opt.id
                       ? "border-violet-400/60 bg-violet-500/15 text-white"
@@ -202,17 +222,18 @@ export function DigestModal({
               {
                 label: "Include game links",
                 checked: includeLinks,
-                toggle: () => setIncludeLinks((v) => !v),
+                toggle: () => updatePrefs({ includeLinks: !includeLinks }),
               },
               {
                 label: "Include streak",
                 checked: includeStreak,
-                toggle: () => setIncludeStreak((v) => !v),
+                toggle: () => updatePrefs({ includeStreak: !includeStreak }),
               },
               {
                 label: "Show X/Y progress",
                 checked: includeUnplayedCount,
-                toggle: () => setIncludeUnplayedCount((v) => !v),
+                toggle: () =>
+                  updatePrefs({ includeUnplayedCount: !includeUnplayedCount }),
               },
             ].map((item) => (
               <label

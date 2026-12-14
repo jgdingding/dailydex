@@ -4,17 +4,19 @@ import React, { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import {
   ArrowLeft,
+  ArrowRight,
+  BookOpen,
   Check,
   Cloud,
   Copy,
   Download,
   LogOut,
   Shield,
+  Smartphone,
   Trash2,
 } from "lucide-react";
 import { useDailydex } from "@/lib/store/DailydexProvider";
 import { computeOverallStreak } from "@/lib/analytics/stats";
-import { MobileShareSetupCard } from "@/components/MobileShareSetupCard";
 
 const AVATAR_OPTIONS = ["🧩", "🦊", "🐙", "🐝", "🚀", "🦉", "🐼", "🌱", "🎯", "⚡"];
 
@@ -56,13 +58,15 @@ export default function MeProfilePage() {
     };
   }, []);
 
-  // Sync form fields only when the underlying profile values actually change
+  // Sync form fields once hydrated and whenever the underlying profile values change
   useEffect(() => {
+    if (!ready) return;
     setDisplayName(currentUser.displayName);
     setUsername(currentUser.username);
     setAvatarEmoji(currentUser.avatarEmoji);
     setTagline(currentUser.tagline ?? "");
   }, [
+    ready,
     currentUser.id,
     currentUser.displayName,
     currentUser.username,
@@ -405,8 +409,31 @@ export default function MeProfilePage() {
           </div>
         </form>
 
-        {/* Mobile PWA Install & Share Sheet Setup */}
-        <MobileShareSetupCard />
+        {/* Shortcut & Guide Link Card (factored out to /guide) */}
+        <section className="mt-6 flex flex-col justify-between gap-3 rounded-2xl border border-emerald-500/25 bg-gradient-to-br from-[#121c24] via-[#111622] to-[#111622] p-5 sm:flex-row sm:items-center">
+          <div className="flex items-center gap-3">
+            <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-emerald-500/15 text-emerald-300">
+              <Smartphone className="h-5 w-5" />
+            </span>
+            <div>
+              <h2 className="text-sm font-bold text-white">
+                Phone Web App &amp; Apple Shortcut Setup
+              </h2>
+              <p className="text-xs text-slate-400">
+                Moved to the Guide page—grab your personal Shortcut URL, install
+                instructions, and tips in one place.
+              </p>
+            </div>
+          </div>
+          <Link
+            href="/guide#shortcuts"
+            className="inline-flex shrink-0 items-center justify-center gap-1.5 rounded-xl bg-emerald-500 px-4 py-2 text-xs font-bold text-slate-950 transition hover:bg-emerald-400"
+          >
+            <BookOpen className="h-3.5 w-3.5" />
+            Open Guide &amp; Shortcuts
+            <ArrowRight className="h-3.5 w-3.5" />
+          </Link>
+        </section>
       </main>
     </div>
   );

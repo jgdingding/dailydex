@@ -246,11 +246,11 @@ export function StatsView() {
 
       {/* Per-Game Long-Term Performance */}
       <section>
-        <div className="mb-3 flex items-center justify-between">
+        <div className="mb-3 flex flex-wrap items-center justify-between gap-1.5">
           <h2 className="text-sm font-semibold uppercase tracking-wider text-slate-300">
             Per-Game Performance &amp; Trends
           </h2>
-          <span className="text-xs text-slate-500">
+          <span className="shrink-0 text-xs text-slate-500">
             Last 14 sessions per game
           </span>
         </div>
@@ -286,44 +286,114 @@ export function StatsView() {
                 accentColor={game.accentColor}
               />
 
-              <div className="mt-3 grid grid-cols-3 gap-2 text-center">
-                <div className="rounded-xl bg-[#090b10] px-2 py-2">
-                  <div className="font-mono text-xs font-bold text-white">
-                    {stats.averageScore !== null
-                      ? game.scoringKind === "time"
-                        ? formatSeconds(Math.round(stats.averageScore))
-                        : stats.averageScore
-                      : "—"}
+              {game.id === "nyt-spelling-bee" && stats.rankBreakdown ? (
+                <>
+                  <div className="mt-3 grid grid-cols-3 gap-2 text-center">
+                    <div className="rounded-xl bg-[#090b10] px-2 py-2">
+                      <div className="font-mono text-xs font-bold text-amber-300">
+                        🐝 {stats.rankBreakdown.geniusCount}
+                      </div>
+                      <div className="text-[10px] text-slate-500">Genius</div>
+                    </div>
+                    <div className="rounded-xl bg-[#090b10] px-2 py-2">
+                      <div className="font-mono text-xs font-bold text-emerald-300">
+                        👑 {stats.rankBreakdown.queenBeeCount}
+                      </div>
+                      <div className="text-[10px] text-slate-500">Queen Bee</div>
+                    </div>
+                    <div className="rounded-xl bg-[#090b10] px-2 py-2">
+                      <div className="truncate font-mono text-xs font-bold text-violet-300">
+                        {stats.rankBreakdown.bestRank ?? "—"}
+                      </div>
+                      <div className="text-[10px] text-slate-500">Best Rank</div>
+                    </div>
                   </div>
-                  <div className="text-[10px] text-slate-500">
-                    {game.scoringKind === "time"
-                      ? "Avg time"
-                      : `Avg (${game.scoreUnit})`}
+                  {Object.keys(stats.rankBreakdown.counts).some(
+                    (r) =>
+                      r.toLowerCase() !== "genius" &&
+                      r.toLowerCase() !== "queen bee"
+                  ) && (
+                    <div className="mt-2.5 flex flex-wrap gap-1.5 pb-0.5">
+                      {Object.entries(stats.rankBreakdown.counts)
+                        .filter(
+                          ([r]) =>
+                            r.toLowerCase() !== "genius" &&
+                            r.toLowerCase() !== "queen bee"
+                        )
+                        .map(([rank, count]) => (
+                          <span
+                            key={rank}
+                            className="rounded-md bg-white/[0.04] px-2 py-0.5 text-[10px] text-slate-400"
+                          >
+                            {rank}: <strong className="text-slate-200">{count}</strong>
+                          </span>
+                        ))}
+                    </div>
+                  )}
+                </>
+              ) : game.scoringKind === "rank" && stats.rankBreakdown ? (
+                <div className="mt-3 grid grid-cols-3 gap-2 text-center">
+                  <div className="rounded-xl bg-[#090b10] px-2 py-2">
+                    <div className="truncate font-mono text-xs font-bold text-emerald-300">
+                      {stats.rankBreakdown.bestRank ?? "—"}
+                    </div>
+                    <div className="text-[10px] text-slate-500">Best Rank</div>
+                  </div>
+                  <div className="rounded-xl bg-[#090b10] px-2 py-2">
+                    <div className="font-mono text-xs font-bold text-white">
+                      {stats.plays}
+                    </div>
+                    <div className="text-[10px] text-slate-500">Logged</div>
+                  </div>
+                  <div className="rounded-xl bg-[#090b10] px-2 py-2">
+                    <div className="font-mono text-xs font-bold text-violet-300">
+                      {stats.averageNormalized !== null
+                        ? `${stats.averageNormalized}`
+                        : "—"}
+                    </div>
+                    <div className="text-[10px] text-slate-500">Avg Index</div>
                   </div>
                 </div>
-                <div className="rounded-xl bg-[#090b10] px-2 py-2">
-                  <div className="font-mono text-xs font-bold text-emerald-300">
-                    {stats.bestScore !== null
-                      ? game.scoringKind === "time"
-                        ? formatSeconds(Math.round(stats.bestScore))
-                        : stats.bestScore
-                      : "—"}
+              ) : (
+                <div className="mt-3 grid grid-cols-3 gap-2 text-center">
+                  <div className="rounded-xl bg-[#090b10] px-2 py-2">
+                    <div className="font-mono text-xs font-bold text-white">
+                      {stats.averageScore !== null
+                        ? game.scoringKind === "time"
+                          ? formatSeconds(Math.round(stats.averageScore))
+                          : stats.averageScore
+                        : "—"}
+                    </div>
+                    <div className="text-[10px] text-slate-500">
+                      {game.scoringKind === "time"
+                        ? "Avg time"
+                        : `Avg (${game.scoreUnit})`}
+                    </div>
                   </div>
-                  <div className="text-[10px] text-slate-500">
-                    {game.scoringKind === "time"
-                      ? "Best (fast)"
-                      : `Best ${game.lowerIsBetter ? "(low)" : "(high)"}`}
+                  <div className="rounded-xl bg-[#090b10] px-2 py-2">
+                    <div className="font-mono text-xs font-bold text-emerald-300">
+                      {stats.bestScore !== null
+                        ? game.scoringKind === "time"
+                          ? formatSeconds(Math.round(stats.bestScore))
+                          : stats.bestScore
+                        : "—"}
+                    </div>
+                    <div className="text-[10px] text-slate-500">
+                      {game.scoringKind === "time"
+                        ? "Best (fast)"
+                        : `Best ${game.lowerIsBetter ? "(low)" : "(high)"}`}
+                    </div>
+                  </div>
+                  <div className="rounded-xl bg-[#090b10] px-2 py-2">
+                    <div className="font-mono text-xs font-bold text-violet-300">
+                      {stats.averageNormalized !== null
+                        ? `${stats.averageNormalized}`
+                        : "—"}
+                    </div>
+                    <div className="text-[10px] text-slate-500">Avg Index</div>
                   </div>
                 </div>
-                <div className="rounded-xl bg-[#090b10] px-2 py-2">
-                  <div className="font-mono text-xs font-bold text-violet-300">
-                    {stats.averageNormalized !== null
-                      ? `${stats.averageNormalized}`
-                      : "—"}
-                  </div>
-                  <div className="text-[10px] text-slate-500">Avg Index</div>
-                </div>
-              </div>
+              )}
             </div>
           ))}
         </div>

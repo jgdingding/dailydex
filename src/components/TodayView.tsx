@@ -24,6 +24,7 @@ import { parseGameShareText } from "@/lib/parsers";
 import { CATEGORY_META, getSamplePastesForDate } from "@/lib/games/catalog";
 import { computeOverallStreak } from "@/lib/analytics/stats";
 import { buildDailyDigest } from "@/lib/digest/format";
+import { loadDigestPreferences } from "@/lib/digest/preferences";
 import { formatShortDate } from "@/lib/utils/date";
 import { sanitizeHttpUrl } from "@/lib/utils/url";
 import type { DailyEntry, GameDefinition } from "@/types/dailydex";
@@ -189,16 +190,14 @@ export function TodayView({
   };
 
   const handleOneClickCopy = async () => {
+    const prefs = loadDigestPreferences();
     const text = buildDailyDigest(
       myEntries,
       gamesById,
       totalTargetToday,
       streak.current,
       {
-        format: "compact",
-        includeLinks: true,
-        includeStreak: true,
-        includeUnplayedCount: true,
+        ...prefs,
         date: selectedDate,
       }
     );

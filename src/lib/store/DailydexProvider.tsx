@@ -28,6 +28,7 @@ import {
   fetchFriendEntriesAndGames,
   fetchRemoteWorkspace,
   findProfileByHandle,
+  searchProfilesByQuery,
   syncAcceptFriendRequest,
   syncCreateCustomGame,
   syncUpdateCustomGame,
@@ -42,7 +43,19 @@ import {
 } from "@/lib/supabase/repository";
 
 const STORAGE_KEY = "dailydex_state_v5";
+const SPOILER_SHIELD_KEY = "dailydex_spoiler_shield_v1";
 const LOCAL_USER_ID = "local-player";
+
+function loadSpoilerShieldPref(): boolean {
+  try {
+    const raw = window.localStorage.getItem(SPOILER_SHIELD_KEY);
+    if (raw === "true") return true;
+    if (raw === "false") return false;
+  } catch {
+    // ignore
+  }
+  return false;
+}
 
 const DEFAULT_LOCAL_USER: UserProfile = {
   id: LOCAL_USER_ID,
@@ -97,6 +110,8 @@ interface DailydexContextValue {
   cloudUserEmail: string | null;
   syncError: string | null;
   dismissSyncError: () => void;
+  isRefreshing: boolean;
+  refreshCloudData: () => Promise<boolean>;
   localMigrationCount: number;
   migrateLocalDataToCloud: () => Promise<{ ok: boolean; message: string }>;
   currentUser: UserProfile;
@@ -133,6 +148,9 @@ interface DailydexContextValue {
     patch: Partial<Omit<GameDefinition, "id" | "isCustom" | "createdBy">>
   ) => GameDefinition | null;
   deleteCustomGame: (gameId: string) => void;
+  searchUsers: (
+    query: string
+  ) => Promise<{ profiles: UserProfile[]; error?: string }>;
   sendFriendRequestByHandle: (
     handle: string
   ) => Promise<{ ok: boolean; message: string }>;
@@ -172,11 +190,12 @@ function createCleanState(): PersistedState {
     skippedGames: [],
     friendships: [],
     users: [DEFAULT_LOCAL_USER],
-    spoilerShield: true,
+    spoilerShield: false,
   };
 }
 
 function loadLocalState(): PersistedState {
+  const spoilerPref = loadSpoilerShieldPref();
   try {
     const raw = window.localStorage.getItem(STORAGE_KEY);
     if (raw) {
@@ -201,14 +220,14 @@ function loadLocalState(): PersistedState {
             Array.isArray(parsed.users) && parsed.users.length > 0
               ? parsed.users
               : [DEFAULT_LOCAL_USER],
-          spoilerShield: parsed.spoilerShield ?? true,
+          spoilerShield: spoilerPref,
         };
       }
     }
   } catch {
     // Fall back to clean local state
   }
-  return createCleanState();
+  return { ...createCleanState(), spoilerShield: spoilerPref };
 }
 
 export function DailydexProvider({ children }: { children: React.ReactNode }) {
@@ -220,6 +239,7 @@ export function DailydexProvider({ children }: { children: React.ReactNode }) {
   const [remoteSystemGames, setRemoteSystemGames] = useState<GameDefinition[]>([]);
   const [cloudUserEmail, setCloudUserEmail] = useState<string | null>(null);
   const [syncError, setSyncError] = useState<string | null>(null);
+  const [isRefreshing, setIsRefreshing] = useState(false);
   const [localMigrationCount, setLocalMigrationCount] = useState(0);
   const [state, setState] = useState<PersistedState>(() => createCleanState());
 
@@ -345,6 +365,7 @@ export function DailydexProvider({ children }: { children: React.ReactNode }) {
             entries: snapshot.entries,
             friendships: snapshot.friendships,
             skippedGames: snapshot.skippedGames,
+            spoilerShield: loadSpoilerShieldPref(),
           }));
         } else {
           // Keep hydratedUserIdRef null so subsequent retries aren't blocked (H9)
@@ -431,15 +452,38 @@ export function DailydexProvider({ children }: { children: React.ReactNode }) {
     };
   }, [hydrateCloudSession]);
 
-  // Auto-refresh cloud state when returning to the PWA/tab (picks up silent iOS Shortcut & cross-device logs)
+  // Manual / programmatic cloud refresh (used by tab switches, foreground resume, and Refresh button)
+  const refreshCloudData = useCallback(async (): Promise<boolean> => {
+    const supabase = getSupabaseClient();
+    if (!supabase || !liveSessionRef.current) return false;
+    if (pendingGameCreationsRef.current.size > 0) return false;
+
+    setIsRefreshing(true);
+    try {
+      const {
+        data: { session },
+      } = await supabase.auth.getSession();
+      if (!session?.user || !liveSessionRef.current) return false;
+      lastForegroundSyncRef.current = Date.now();
+      await hydrateCloudSession(session.user, true);
+      return true;
+    } catch {
+      return false;
+    } finally {
+      setIsRefreshing(false);
+    }
+  }, [hydrateCloudSession]);
+
+  // Auto-refresh cloud state when returning to the PWA/tab (picks up silent iOS Shortcut, friend logs & requests)
+  // Also polls gently every 45s while visible so mobile PWAs stay fresh without closing & reopening.
   useEffect(() => {
     if (!isLiveSupabaseSession) return;
 
-    const refreshOnForeground = () => {
+    const triggerSoftRefresh = (minGapMs = 3_000) => {
       if (document.visibilityState === "hidden") return;
       if (pendingGameCreationsRef.current.size > 0) return;
       const now = Date.now();
-      if (now - lastForegroundSyncRef.current < 8_000) return;
+      if (now - lastForegroundSyncRef.current < minGapMs) return;
       lastForegroundSyncRef.current = now;
 
       const supabase = getSupabaseClient();
@@ -451,11 +495,23 @@ export function DailydexProvider({ children }: { children: React.ReactNode }) {
       });
     };
 
-    window.addEventListener("focus", refreshOnForeground);
-    document.addEventListener("visibilitychange", refreshOnForeground);
+    const onForeground = () => triggerSoftRefresh(3_000);
+    const onPageShow = () => triggerSoftRefresh(1_500);
+
+    const pollTimer = window.setInterval(() => {
+      triggerSoftRefresh(40_000);
+    }, 45_000);
+
+    window.addEventListener("focus", onForeground);
+    window.addEventListener("pageshow", onPageShow);
+    window.addEventListener("online", onPageShow);
+    document.addEventListener("visibilitychange", onForeground);
     return () => {
-      window.removeEventListener("focus", refreshOnForeground);
-      document.removeEventListener("visibilitychange", refreshOnForeground);
+      window.clearInterval(pollTimer);
+      window.removeEventListener("focus", onForeground);
+      window.removeEventListener("pageshow", onPageShow);
+      window.removeEventListener("online", onPageShow);
+      document.removeEventListener("visibilitychange", onForeground);
     };
   }, [isLiveSupabaseSession, hydrateCloudSession]);
 
@@ -995,6 +1051,19 @@ export function DailydexProvider({ children }: { children: React.ReactNode }) {
     [currentUser.id]
   );
 
+  const searchUsers = useCallback(
+    async (
+      query: string
+    ): Promise<{ profiles: UserProfile[]; error?: string }> => {
+      const supabase = getSupabaseClient();
+      if (!supabase || !liveSessionRef.current) {
+        return { profiles: [] };
+      }
+      return searchProfilesByQuery(supabase, query, currentUser.id, 6);
+    },
+    [currentUser.id]
+  );
+
   // C3, C5 & H8 fix: query Supabase directly by handle & send a proper pending friend request
   const sendFriendRequestByHandle = useCallback(
     async (rawHandle: string): Promise<{ ok: boolean; message: string }> => {
@@ -1457,6 +1526,11 @@ export function DailydexProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   const setSpoilerShield = useCallback((value: boolean) => {
+    try {
+      window.localStorage.setItem(SPOILER_SHIELD_KEY, String(value));
+    } catch {
+      // ignore
+    }
     setState((prev) => ({ ...prev, spoilerShield: value }));
   }, []);
 
@@ -1482,6 +1556,8 @@ export function DailydexProvider({ children }: { children: React.ReactNode }) {
       cloudUserEmail,
       syncError,
       dismissSyncError,
+      isRefreshing,
+      refreshCloudData,
       localMigrationCount,
       migrateLocalDataToCloud,
       currentUser,
@@ -1508,6 +1584,7 @@ export function DailydexProvider({ children }: { children: React.ReactNode }) {
       addCustomGame,
       updateCustomGame,
       deleteCustomGame,
+      searchUsers,
       sendFriendRequestByHandle,
       acceptFriendRequest,
       removeFriend,
@@ -1526,6 +1603,8 @@ export function DailydexProvider({ children }: { children: React.ReactNode }) {
       cloudUserEmail,
       syncError,
       dismissSyncError,
+      isRefreshing,
+      refreshCloudData,
       localMigrationCount,
       migrateLocalDataToCloud,
       currentUser,
@@ -1552,6 +1631,7 @@ export function DailydexProvider({ children }: { children: React.ReactNode }) {
       addCustomGame,
       updateCustomGame,
       deleteCustomGame,
+      searchUsers,
       sendFriendRequestByHandle,
       acceptFriendRequest,
       removeFriend,

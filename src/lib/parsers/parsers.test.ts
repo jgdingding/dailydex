@@ -6,6 +6,10 @@ import {
   parseGameShareText,
 } from "@/lib/parsers";
 import { buildDailyDigest } from "@/lib/digest/format";
+import {
+  DEFAULT_DIGEST_PREFS,
+  parseDigestPreferences,
+} from "@/lib/digest/preferences";
 import { computeGameStats, rankHeadToHeadEntries } from "@/lib/analytics/stats";
 import { extractDateFromText, isValidDateKey } from "@/lib/utils/date";
 import { gamesRepresentSameGame } from "@/lib/utils/url";
@@ -314,6 +318,15 @@ https://redactle.net/`,
     expect(wordle?.gameId).toBe("nyt-wordle");
     expect(wordle?.scoreDisplay).toBe("3/6");
     expect(wordle?.scoreValue).toBe(3);
+    expect(wordle?.emojiGrid?.split("\n")).toHaveLength(3);
+
+    // iOS variation-selector squares (⬜️/⬛️) and High Contrast squares (🟧/🟦) must still capture emojiGrid for Spoiler Shield
+    const wordleIosHc = parseGameShareText(
+      `Wordle 1,269 4/6\n\n⬜\uFE0F🟦⬜\uFE0F⬜\uFE0F🟧\n⬛\uFE0F🟧⬛\uFE0F🟦🟧\n🟧🟧🟧🟧🟧`,
+      REF_DATE
+    );
+    expect(wordleIosHc?.gameId).toBe("nyt-wordle");
+    expect(wordleIosHc?.emojiGrid?.split("\n")).toHaveLength(3);
   });
 
   it("parses NYT Mini, Midi, and full Crossword solve times accurately (M:SS and H:MM:SS)", () => {
@@ -406,11 +419,23 @@ https://redactle.net/`,
     );
     expect(oldKrillion?.date).toBe("2026-12-10");
 
+    const todayRedactle = parseGameShareText(
+      `I cracked Redactle #1712 in 35 guesses!\nhttps://redactle.net/`,
+      new Date(2026, 11, 13)
+    );
+    expect(todayRedactle?.date).toBe("2026-12-13");
+
+    const anchorRedactle = parseGameShareText(
+      `I cracked Redactle #1704 in 40 guesses!\nhttps://redactle.net/`,
+      new Date(2026, 11, 13)
+    );
+    expect(anchorRedactle?.date).toBe("2026-12-05");
+
     const oldRedactle = parseGameShareText(
       `I cracked Redactle #1700 in 35 guesses!\nhttps://redactle.net/`,
       dec11
     );
-    expect(oldRedactle?.date).toBe("2026-12-04");
+    expect(oldRedactle?.date).toBe("2026-12-01");
 
     // Dynamic anchor from user's own history for a custom/catalog game (Framed)
     const oldFramed = parseGameShareText(
@@ -569,6 +594,50 @@ describe("Stats Analytics Regression Tests", () => {
     expect(stats.bestScore).toBe(3);
     expect(stats.winRate).toBe(50);
   });
+
+  it("computes Spelling Bee rank breakdown (Genius, Queen Bee, Best Rank, and other ranks)", () => {
+    const bee = BUILT_IN_GAMES.find((g) => g.id === "nyt-spelling-bee")!;
+    const mkBee = (
+      id: string,
+      date: string,
+      scoreDisplay: string,
+      rank?: string
+    ): DailyEntry => ({
+      id,
+      userId: "u1",
+      gameId: "nyt-spelling-bee",
+      date,
+      outcome: "none",
+      scoreValue: 90,
+      scoreDisplay,
+      normalizedScore: rank === "Queen Bee" ? 100 : 92,
+      metadata: rank ? { rank } : undefined,
+      source: "paste",
+      createdAt: `${date}T10:00:00Z`,
+      updatedAt: `${date}T10:00:00Z`,
+    });
+
+    const stats = computeGameStats(
+      [
+        mkBee("b1", "2026-12-10", "Genius 🐝 (51 pts)", "Genius"),
+        mkBee("b2", "2026-12-11", "Queen Bee 👑 (142 pts)", "Queen Bee"),
+        mkBee("b3", "2026-12-12", "Genius 🐝"),
+        mkBee("b4", "2026-12-13", "Amazing 🐝", "Amazing"),
+      ],
+      bee,
+      "2026-12-13"
+    );
+
+    expect(stats.rankBreakdown).toBeDefined();
+    expect(stats.rankBreakdown!.geniusCount).toBe(2);
+    expect(stats.rankBreakdown!.queenBeeCount).toBe(1);
+    expect(stats.rankBreakdown!.bestRank).toBe("Queen Bee");
+    expect(stats.rankBreakdown!.counts).toEqual({
+      Genius: 2,
+      "Queen Bee": 1,
+      Amazing: 1,
+    });
+  });
 });
 
 describe("Unified Daily Digest Formatter", () => {
@@ -669,6 +738,37 @@ describe("Unified Daily Digest Formatter", () => {
       date: "2026-12-01",
     });
     expect(emptyDigest).toContain("No games logged for Dec 1.");
+  });
+
+  it("persists and safely validates saved Copy Recap preferences", () => {
+    expect(parseDigestPreferences(null)).toEqual(DEFAULT_DIGEST_PREFS);
+    expect(parseDigestPreferences("not-json{")).toEqual(DEFAULT_DIGEST_PREFS);
+    expect(
+      parseDigestPreferences(
+        JSON.stringify({
+          format: "full",
+          includeLinks: false,
+          includeStreak: true,
+          includeUnplayedCount: false,
+        })
+      )
+    ).toEqual({
+      format: "full",
+      includeLinks: false,
+      includeStreak: true,
+      includeUnplayedCount: false,
+    });
+    // Invalid format falls back to default while keeping valid booleans
+    expect(
+      parseDigestPreferences(
+        JSON.stringify({ format: "unknown", includeLinks: false })
+      )
+    ).toEqual({
+      format: "compact",
+      includeLinks: false,
+      includeStreak: true,
+      includeUnplayedCount: true,
+    });
   });
 });
 

@@ -26,7 +26,7 @@ export const PUZZLE_DATE_ANCHORS: Record<
   perceptle: { number: 147, date: "2026-12-11" },
   "more-less": { number: 467, date: "2026-12-08" },
   krillion: { number: 150, date: "2026-12-12" },
-  redactle: { number: 1704, date: "2026-12-08" },
+  redactle: { number: 1704, date: "2026-12-05" },
   "nyt-wordle": { number: 0, date: "2021-06-19" },
   "nyt-connections": { number: 1, date: "2023-06-12" },
   "nyt-strands": { number: 1, date: "2024-03-04" },
@@ -701,7 +701,9 @@ const PARSERS: GameParser[] = [
       const rawAttempts = header?.[2]?.toUpperCase();
       const won = rawAttempts !== "X";
       const attempts = won && rawAttempts ? Number(rawAttempts) : null;
-      const gridLines = lines.filter((l) => /^[🟩🟨⬛⬜]{5}$/u.test(l));
+      const gridLines = lines.filter((l) =>
+        /^(?:[🟩🟨⬛⬜🟧🟦]\uFE0F?\s*){5}$/u.test(l)
+      );
 
       return {
         gameId: "nyt-wordle",

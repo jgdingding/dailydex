@@ -164,47 +164,43 @@ export async function ensureUserProfile(
     return { ok: true };
   }
 
-  const baseHandle = (user.email ?? "player")
+  const rawBase = (user.email ?? "player")
     .split("@")[0]
     .toLowerCase()
     .replace(/[^a-z0-9._-]/g, "")
-    .slice(0, 18);
-  const suffix = user.id.replace(/-/g, "").slice(0, 8);
-  const cleanHandle = `${baseHandle.length >= 2 ? baseHandle : "player"}_${suffix}`;
+    .slice(0, 24);
+  const baseHandle = rawBase.length >= 2 ? rawBase : "player";
   const displayName =
     user.fullName?.trim() ||
     (baseHandle
       ? baseHandle.charAt(0).toUpperCase() + baseHandle.slice(1)
       : "Player");
 
-  const { error } = await supabase.from("profiles").upsert(
-    {
-      id: user.id,
-      username: cleanHandle,
-      display_name: displayName,
-      avatar_emoji: "🧩",
-    },
-    { onConflict: "id", ignoreDuplicates: true }
-  );
+  // Try claiming the clean email-prefix handle first (only fall back on collision)
+  const candidates = [
+    baseHandle,
+    `${baseHandle.slice(0, 28)}2`,
+    `${baseHandle.slice(0, 22)}_${user.id.replace(/-/g, "").slice(0, 4)}`,
+    `p_${user.id.replace(/-/g, "").slice(0, 16)}`,
+  ];
 
-  if (error) {
-    // Retry with guaranteed-unique UUID-derived handle on 23505 username collision
-    if (error.code === "23505") {
-      const retry = await supabase.from("profiles").upsert(
-        {
-          id: user.id,
-          username: `p_${user.id.replace(/-/g, "").slice(0, 16)}`,
-          display_name: displayName,
-          avatar_emoji: "🧩",
-        },
-        { onConflict: "id", ignoreDuplicates: true }
-      );
-      if (retry.error) return { ok: false, error: retry.error.message };
-      return { ok: true };
+  for (const candidate of candidates) {
+    const { error } = await supabase.from("profiles").upsert(
+      {
+        id: user.id,
+        username: candidate,
+        display_name: displayName,
+        avatar_emoji: "🧩",
+      },
+      { onConflict: "id", ignoreDuplicates: true }
+    );
+    if (!error) return { ok: true };
+    if (error.code !== "23505") {
+      return { ok: false, error: error.message };
     }
-    return { ok: false, error: error.message };
   }
-  return { ok: true };
+
+  return { ok: false, error: "Could not allocate a unique username." };
 }
 
 export async function fetchRemoteWorkspace(
@@ -356,6 +352,54 @@ export async function findProfileByHandle(
   if (error) return { profile: null, error: error.message };
   if (!data) return { profile: null };
   return { profile: mapProfile(data as ProfileRow, currentUserId) };
+}
+
+export async function searchProfilesByQuery(
+  supabase: SupabaseClient,
+  rawQuery: string,
+  currentUserId: string,
+  limit = 6
+): Promise<{ profiles: UserProfile[]; error?: string }> {
+  // Strip leading @ and PostgREST filter syntax characters so the .or() expression stays safe
+  const cleaned = rawQuery
+    .trim()
+    .replace(/^@+/, "")
+    .replace(/[,()*%\\]/g, "")
+    .trim();
+
+  if (!cleaned) return { profiles: [] };
+
+  const pattern = `%${cleaned}%`;
+  const { data, error } = await supabase
+    .from("profiles")
+    .select("*")
+    .neq("id", currentUserId)
+    .or(`username.ilike.${pattern},display_name.ilike.${pattern}`)
+    .limit(limit * 2);
+
+  if (error) return { profiles: [], error: error.message };
+
+  const lower = cleaned.toLowerCase();
+  const mapped = ((data ?? []) as ProfileRow[])
+    .map((row) => mapProfile(row, currentUserId))
+    .sort((a, b) => {
+      const aU = a.username.toLowerCase();
+      const bU = b.username.toLowerCase();
+      const aD = a.displayName.toLowerCase();
+      const bD = b.displayName.toLowerCase();
+      const score = (u: string, d: string) => {
+        if (u === lower) return 0;
+        if (u.startsWith(lower)) return 1;
+        if (d.startsWith(lower)) return 2;
+        if (u.includes(lower)) return 3;
+        return 4;
+      };
+      const diff = score(aU, aD) - score(bU, bD);
+      return diff !== 0 ? diff : aU.localeCompare(bU);
+    })
+    .slice(0, limit);
+
+  return { profiles: mapped };
 }
 
 export async function fetchFriendEntriesAndGames(

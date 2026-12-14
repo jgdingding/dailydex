@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useMemo, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import {
   Check,
@@ -11,7 +11,9 @@ import {
   Eye,
   EyeOff,
   Loader2,
+  Lock,
   Plus,
+  Search,
   ShieldCheck,
   UserMinus,
   UserPlus,
@@ -37,6 +39,7 @@ export function FriendsView({ selectedDate, onToast }: FriendsViewProps) {
   const {
     todayKey,
     isLiveSupabaseSession,
+    refreshCloudData,
     currentUser,
     friends,
     incomingRequests,
@@ -50,6 +53,7 @@ export function FriendsView({ selectedDate, onToast }: FriendsViewProps) {
     setSpoilerShield,
     setGameActive,
     addCustomGame,
+    searchUsers,
     sendFriendRequestByHandle,
     acceptFriendRequest,
     removeFriend,
@@ -63,6 +67,50 @@ export function FriendsView({ selectedDate, onToast }: FriendsViewProps) {
   const [sendingRequest, setSendingRequest] = useState(false);
   const [busyUserId, setBusyUserId] = useState<string | null>(null);
   const [revealedKeys, setRevealedKeys] = useState<Record<string, boolean>>({});
+  const [searchResults, setSearchResults] = useState<UserProfile[]>([]);
+  const [searchingUsers, setSearchingUsers] = useState(false);
+  const searchSeqRef = useRef(0);
+
+  // Silently fetch fresh friend scores & requests whenever the user opens the Friends tab
+  useEffect(() => {
+    if (!isLiveSupabaseSession) return;
+    void refreshCloudData();
+  }, [isLiveSupabaseSession, refreshCloudData]);
+
+  // Debounced live user search preview for Add Friends
+  useEffect(() => {
+    const cleaned = handleInput.trim().replace(/^@+/, "");
+    if (!isLiveSupabaseSession || !cleaned) {
+      searchSeqRef.current += 1;
+      setSearchResults([]);
+      setSearchingUsers(false);
+      return;
+    }
+
+    const seq = ++searchSeqRef.current;
+    setSearchingUsers(true);
+    const timer = window.setTimeout(async () => {
+      const { profiles } = await searchUsers(cleaned);
+      if (searchSeqRef.current !== seq) return;
+      setSearchResults(profiles);
+      setSearchingUsers(false);
+    }, 200);
+
+    return () => window.clearTimeout(timer);
+  }, [handleInput, isLiveSupabaseSession, searchUsers]);
+
+  const friendIdSet = useMemo(
+    () => new Set(friends.map((f) => f.id)),
+    [friends]
+  );
+  const incomingByUserId = useMemo(
+    () => new Map(incomingRequests.map((r) => [r.user.id, r])),
+    [incomingRequests]
+  );
+  const outgoingIdSet = useMemo(
+    () => new Set(outgoingRequests.map((r) => r.user.id)),
+    [outgoingRequests]
+  );
 
   const circle: UserProfile[] = useMemo(
     () => [currentUser, ...friends],
@@ -231,9 +279,26 @@ export function FriendsView({ selectedDate, onToast }: FriendsViewProps) {
     try {
       const res = await sendFriendRequestByHandle(handleInput);
       onToast(res.message);
-      if (res.ok) setHandleInput("");
+      if (res.ok) {
+        setHandleInput("");
+        setSearchResults([]);
+      }
     } finally {
       setSendingRequest(false);
+    }
+  };
+
+  const handleQuickAddUser = async (user: UserProfile) => {
+    setBusyUserId(user.id);
+    try {
+      const res = await sendFriendRequestByHandle(user.username);
+      onToast(res.message);
+      if (res.ok) {
+        setHandleInput("");
+        setSearchResults([]);
+      }
+    } finally {
+      setBusyUserId(null);
     }
   };
 
@@ -283,6 +348,7 @@ export function FriendsView({ selectedDate, onToast }: FriendsViewProps) {
         <button
           type="button"
           onClick={() => setSpoilerShield(!spoilerShield)}
+          title="When ON, hides friends' emoji grids (including Wordle) until you play or tap to reveal"
           className={`inline-flex items-center gap-2 rounded-xl border px-3.5 py-2 text-xs font-medium transition ${
             spoilerShield
               ? "border-emerald-500/40 bg-emerald-500/15 text-emerald-200"
@@ -387,20 +453,36 @@ export function FriendsView({ selectedDate, onToast }: FriendsViewProps) {
             </div>
           </div>
 
-          {/* Add Friend Card + Pending Requests */}
+          {/* Add Friend Card + Live Search Preview + Pending Requests */}
           <div className="rounded-2xl border border-white/8 bg-[#111622] p-4">
             <h2 className="mb-2 text-xs font-semibold uppercase tracking-wider text-slate-400">
               Add Friends
             </h2>
             <form onSubmit={handleAddSubmit} className="flex gap-2">
-              <input
-                type="text"
-                value={handleInput}
-                onChange={(e) => setHandleInput(e.target.value)}
-                placeholder="@username"
-                aria-label="Friend handle"
-                className="flex-1 rounded-xl border border-white/10 bg-[#090b10] px-3 py-2 text-xs text-white placeholder:text-slate-500 focus:border-violet-500/60 focus:outline-none"
-              />
+              <div className="relative flex-1">
+                <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-500" />
+                <input
+                  type="text"
+                  value={handleInput}
+                  onChange={(e) => setHandleInput(e.target.value)}
+                  placeholder="Search by name or @handle"
+                  aria-label="Search friends by name or handle"
+                  className="w-full rounded-xl border border-white/10 bg-[#090b10] py-2 pl-8 pr-7 text-xs text-white placeholder:text-slate-500 focus:border-violet-500/60 focus:outline-none"
+                />
+                {handleInput && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setHandleInput("");
+                      setSearchResults([]);
+                    }}
+                    aria-label="Clear search"
+                    className="absolute right-2 top-1/2 -translate-y-1/2 rounded p-0.5 text-slate-500 hover:text-slate-200"
+                  >
+                    <X className="h-3 w-3" />
+                  </button>
+                )}
+              </div>
               <button
                 type="submit"
                 disabled={sendingRequest || !handleInput.trim()}
@@ -414,6 +496,90 @@ export function FriendsView({ selectedDate, onToast }: FriendsViewProps) {
                 Send
               </button>
             </form>
+
+            {/* Live Search Preview Matches */}
+            {isLiveSupabaseSession && handleInput.trim().replace(/^@+/, "") !== "" && (
+              <div className="mt-2.5 space-y-1.5 rounded-xl border border-white/8 bg-[#090b10] p-2">
+                {searchingUsers ? (
+                  <div className="flex items-center gap-2 px-2 py-1.5 text-[11px] text-slate-400">
+                    <Loader2 className="h-3 w-3 animate-spin" />
+                    Searching players…
+                  </div>
+                ) : searchResults.length === 0 ? (
+                  <p className="px-2 py-1.5 text-[11px] text-slate-500">
+                    No players found matching &ldquo;
+                    {handleInput.trim().replace(/^@+/, "")}&rdquo;.
+                  </p>
+                ) : (
+                  searchResults.map((candidate) => {
+                    const isAlreadyFriend = friendIdSet.has(candidate.id);
+                    const isOutgoing = outgoingIdSet.has(candidate.id);
+                    const incoming = incomingByUserId.get(candidate.id);
+                    const isBusy = busyUserId === candidate.id;
+
+                    return (
+                      <div
+                        key={candidate.id}
+                        className="flex items-center justify-between gap-2 rounded-lg px-2 py-1.5 transition hover:bg-white/[0.04]"
+                      >
+                        <div className="flex min-w-0 items-center gap-2">
+                          <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-white/8 text-sm">
+                            {candidate.avatarEmoji}
+                          </span>
+                          <div className="min-w-0">
+                            <div className="truncate text-xs font-semibold text-white">
+                              {candidate.displayName}
+                            </div>
+                            <div className="truncate font-mono text-[11px] text-slate-400">
+                              @{candidate.username}
+                            </div>
+                          </div>
+                        </div>
+
+                        {isAlreadyFriend ? (
+                          <span className="shrink-0 rounded-full bg-emerald-500/15 px-2 py-0.5 text-[10px] font-medium text-emerald-300">
+                            Friends
+                          </span>
+                        ) : isOutgoing ? (
+                          <span className="shrink-0 rounded-full bg-white/8 px-2 py-0.5 text-[10px] font-medium text-slate-400">
+                            Pending
+                          </span>
+                        ) : incoming ? (
+                          <button
+                            type="button"
+                            disabled={isBusy}
+                            onClick={() =>
+                              void handleAcceptRequest(
+                                incoming.friendship.id,
+                                candidate.id
+                              )
+                            }
+                            className="inline-flex shrink-0 items-center gap-1 rounded-lg bg-emerald-500 px-2.5 py-1 text-[11px] font-semibold text-slate-950 transition hover:bg-emerald-400 disabled:opacity-50"
+                          >
+                            <Check className="h-3 w-3" />
+                            Accept
+                          </button>
+                        ) : (
+                          <button
+                            type="button"
+                            disabled={isBusy}
+                            onClick={() => void handleQuickAddUser(candidate)}
+                            className="inline-flex shrink-0 items-center gap-1 rounded-lg bg-violet-500/20 px-2.5 py-1 text-[11px] font-semibold text-violet-200 transition hover:bg-violet-500/35 disabled:opacity-50"
+                          >
+                            {isBusy ? (
+                              <Loader2 className="h-3 w-3 animate-spin" />
+                            ) : (
+                              <UserPlus className="h-3 w-3" />
+                            )}
+                            Add
+                          </button>
+                        )}
+                      </div>
+                    );
+                  })
+                )}
+              </div>
+            )}
 
             {incomingRequests.length > 0 && (
               <div className="mt-4 space-y-2 border-t border-white/8 pt-3">
@@ -636,14 +802,7 @@ export function FriendsView({ selectedDate, onToast }: FriendsViewProps) {
 
                             {entry.emojiGrid && (
                               <div className="relative mt-2">
-                                <pre
-                                  className={`overflow-x-auto whitespace-pre-wrap rounded-lg bg-[#090b10] px-2.5 py-1.5 font-mono text-[11px] text-slate-300 transition ${
-                                    hideGrid ? "select-none blur-sm" : ""
-                                  }`}
-                                >
-                                  {entry.emojiGrid}
-                                </pre>
-                                {hideGrid && (
+                                {hideGrid ? (
                                   <button
                                     type="button"
                                     onClick={() =>
@@ -652,30 +811,41 @@ export function FriendsView({ selectedDate, onToast }: FriendsViewProps) {
                                         [entry.id]: true,
                                       }))
                                     }
-                                    className="absolute inset-0 flex items-center justify-center gap-1.5 rounded-lg bg-slate-950/60 text-[11px] font-medium text-slate-200 hover:bg-slate-950/45"
+                                    className="flex w-full items-center justify-between gap-2 rounded-lg border border-white/10 bg-[#0d1220] px-3 py-2.5 text-left text-[11px] font-medium text-slate-300 transition hover:border-emerald-500/35 hover:bg-[#12192b] hover:text-white"
                                   >
-                                    <Eye className="h-3.5 w-3.5" />
-                                    Reveal grid
+                                    <span className="inline-flex items-center gap-1.5">
+                                      <Lock className="h-3.5 w-3.5 text-emerald-400" />
+                                      <span>Grid redacted until you play</span>
+                                    </span>
+                                    <span className="inline-flex shrink-0 items-center gap-1 rounded-md bg-white/8 px-2 py-0.5 text-[10px] text-slate-200">
+                                      <Eye className="h-3 w-3" />
+                                      Reveal
+                                    </span>
                                   </button>
+                                ) : (
+                                  <>
+                                    <pre className="overflow-x-auto whitespace-pre-wrap rounded-lg bg-[#090b10] px-2.5 py-1.5 font-mono text-[11px] text-slate-300">
+                                      {entry.emojiGrid}
+                                    </pre>
+                                    {spoilerShield &&
+                                      !iPlayed &&
+                                      entry.userId !== currentUser.id && (
+                                        <button
+                                          type="button"
+                                          onClick={() =>
+                                            setRevealedKeys((prev) => ({
+                                              ...prev,
+                                              [entry.id]: false,
+                                            }))
+                                          }
+                                          className="mt-1 inline-flex items-center gap-1 text-[10px] text-slate-500 hover:text-slate-300"
+                                        >
+                                          <EyeOff className="h-3 w-3" />
+                                          Hide grid
+                                        </button>
+                                      )}
+                                  </>
                                 )}
-                                {!hideGrid &&
-                                  spoilerShield &&
-                                  !iPlayed &&
-                                  entry.userId !== currentUser.id && (
-                                    <button
-                                      type="button"
-                                      onClick={() =>
-                                        setRevealedKeys((prev) => ({
-                                          ...prev,
-                                          [entry.id]: false,
-                                        }))
-                                      }
-                                      className="mt-1 inline-flex items-center gap-1 text-[10px] text-slate-500 hover:text-slate-300"
-                                    >
-                                      <EyeOff className="h-3 w-3" />
-                                      Hide grid
-                                    </button>
-                                  )}
                               </div>
                             )}
                           </div>

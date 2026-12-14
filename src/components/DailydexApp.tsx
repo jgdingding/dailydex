@@ -4,6 +4,7 @@ import React, { useEffect, useState } from "react";
 import Link from "next/link";
 import {
   BarChart3,
+  BookOpen,
   CalendarDays,
   ChevronDown,
   ChevronLeft,
@@ -13,6 +14,7 @@ import {
   Grid2X2,
   LayoutGrid,
   LogOut,
+  RefreshCw,
   RotateCcw,
   Share2,
   ShieldCheck,
@@ -50,6 +52,8 @@ export function DailydexApp() {
     ready,
     isLiveSupabaseSession,
     isAdmin,
+    isRefreshing,
+    refreshCloudData,
     syncError,
     dismissSyncError,
     localMigrationCount,
@@ -137,19 +141,19 @@ export function DailydexApp() {
 
       {/* Sticky Top Header — Rigid 3-Column Grid so Navigation NEVER Shifts */}
       <header className="sticky top-0 z-30 border-b border-white/8 bg-[#090b10]/85 backdrop-blur-md">
-        <div className="mx-auto grid max-w-7xl grid-cols-[1fr_auto] items-center gap-3 px-4 py-3 sm:px-6 md:grid-cols-[1fr_auto_1fr]">
+        <div className="mx-auto grid max-w-7xl grid-cols-[minmax(0,1fr)_auto] items-center gap-2 px-3 py-2.5 sm:gap-3 sm:px-6 sm:py-3 md:grid-cols-[1fr_auto_1fr]">
           {/* Left: Static Brand */}
-          <div className="flex items-center justify-self-start">
+          <div className="flex min-w-0 items-center justify-self-start">
             <Link
               href="/"
               onClick={() => setActiveTab("today")}
-              className="group flex items-center gap-2.5 rounded-xl pr-2 text-left transition"
+              className="group flex min-w-0 items-center gap-2 rounded-xl pr-1 text-left transition sm:gap-2.5 sm:pr-2"
             >
-              <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-gradient-to-br from-emerald-400 to-teal-600 text-slate-950 shadow-lg shadow-emerald-500/20 transition group-hover:scale-105 group-hover:shadow-emerald-400/30">
-                <Grid2X2 className="h-5 w-5 stroke-[2.4]" />
+              <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-gradient-to-br from-emerald-400 to-teal-600 text-slate-950 shadow-lg shadow-emerald-500/20 transition group-hover:scale-105 group-hover:shadow-emerald-400/30 sm:h-9 sm:w-9">
+                <Grid2X2 className="h-4.5 w-4.5 stroke-[2.4] sm:h-5 sm:w-5" />
               </span>
-              <div>
-                <span className="text-base font-extrabold tracking-tight text-white transition group-hover:text-emerald-300">
+              <div className="min-w-0">
+                <span className="block truncate text-sm font-extrabold tracking-tight text-white transition group-hover:text-emerald-300 sm:text-base">
                   Dailydex
                 </span>
                 <p className="hidden text-[11px] text-slate-400 lg:block">
@@ -162,7 +166,7 @@ export function DailydexApp() {
           {/* Center: Static Tab Bar (Pinned Center on Desktop, Full-Row on Mobile) */}
           <nav
             aria-label="Primary navigation"
-            className="col-span-2 order-3 grid w-full grid-cols-4 gap-1 rounded-xl border border-white/8 bg-[#111622] p-1 md:col-span-1 md:order-2 md:flex md:w-auto md:items-center md:justify-center md:justify-self-center"
+            className="col-span-2 order-3 grid w-full min-w-0 grid-cols-4 gap-1 rounded-xl border border-white/8 bg-[#111622] p-1 md:col-span-1 md:order-2 md:flex md:w-auto md:items-center md:justify-center md:justify-self-center"
           >
             {navItems.map((item) => {
               const Icon = item.icon;
@@ -172,26 +176,26 @@ export function DailydexApp() {
                   key={item.id}
                   type="button"
                   onClick={() => setActiveTab(item.id)}
-                  className={`inline-flex min-h-[36px] items-center justify-center gap-1 whitespace-nowrap rounded-lg px-2 py-1.5 text-xs font-semibold transition md:min-h-0 md:gap-1.5 md:px-3.5 ${
+                  className={`inline-flex min-h-[36px] min-w-0 items-center justify-center gap-1 whitespace-nowrap rounded-lg px-1.5 py-1.5 text-[11px] font-semibold transition sm:px-2 sm:text-xs md:min-h-0 md:gap-1.5 md:px-3.5 ${
                     active
                       ? "bg-white/12 text-white shadow-sm"
                       : "text-slate-400 hover:text-slate-200"
                   }`}
                 >
                   <Icon className="h-3.5 w-3.5 shrink-0" />
-                  <span>{item.label}</span>
+                  <span className="truncate">{item.label}</span>
                 </button>
               );
             })}
           </nav>
 
           {/* Right: Static Actions & Account Menu */}
-          <div className="order-2 flex items-center gap-2 justify-self-end md:order-3">
+          <div className="order-2 flex shrink-0 items-center gap-1.5 justify-self-end sm:gap-2 md:order-3">
             <button
               type="button"
               onClick={() => setDigestOpen(true)}
               aria-label="Copy Recap"
-              className="inline-flex min-h-[36px] items-center gap-1.5 whitespace-nowrap rounded-xl border border-violet-500/30 bg-violet-500/15 px-3 py-2 text-xs font-semibold text-violet-200 transition hover:bg-violet-500/25 sm:min-h-0"
+              className="inline-flex min-h-[34px] items-center gap-1.5 whitespace-nowrap rounded-xl border border-violet-500/30 bg-violet-500/15 px-2 py-1.5 text-xs font-semibold text-violet-200 transition hover:bg-violet-500/25 sm:min-h-0 sm:px-3 sm:py-2"
             >
               <Share2 className="h-3.5 w-3.5" />
               <span className="hidden sm:inline">Copy Recap</span>
@@ -202,7 +206,7 @@ export function DailydexApp() {
                 setPastePrefill("");
                 setPasteModalOpen(true);
               }}
-              className="inline-flex min-h-[36px] items-center gap-1.5 whitespace-nowrap rounded-xl bg-emerald-500 px-3 py-2 text-xs font-semibold text-slate-950 shadow-lg shadow-emerald-500/20 transition hover:bg-emerald-400 sm:min-h-0 sm:px-3.5"
+              className="inline-flex min-h-[34px] items-center gap-1.5 whitespace-nowrap rounded-xl bg-emerald-500 px-2.5 py-1.5 text-xs font-semibold text-slate-950 shadow-lg shadow-emerald-500/20 transition hover:bg-emerald-400 sm:min-h-0 sm:px-3.5 sm:py-2"
             >
               <ClipboardPaste className="h-3.5 w-3.5 shrink-0" />
               <span>
@@ -213,13 +217,23 @@ export function DailydexApp() {
               </kbd>
             </button>
 
+            <Link
+              href="/guide"
+              title="Guide & Phone Shortcuts"
+              aria-label="Guide and Phone Shortcuts"
+              className="inline-flex min-h-[34px] items-center gap-1.5 whitespace-nowrap rounded-xl border border-white/10 bg-[#111622] px-2 py-1.5 text-xs font-medium text-slate-300 transition hover:border-white/20 hover:bg-white/8 hover:text-white sm:min-h-0 sm:px-2.5 sm:py-2"
+            >
+              <BookOpen className="h-3.5 w-3.5 text-emerald-400" />
+              <span className="hidden lg:inline">Guide</span>
+            </Link>
+
             {/* Account Menu -> /me + Sign In / Sign Out */}
             <div className="relative">
               <button
                 type="button"
                 onClick={() => setAccountMenuOpen((v) => !v)}
                 aria-label={isLiveSupabaseSession ? "Account menu" : "Sign in or open account menu"}
-                className={`inline-flex min-h-[36px] items-center gap-1.5 whitespace-nowrap rounded-xl border px-2.5 py-1.5 text-xs font-semibold transition sm:min-h-0 ${
+                className={`inline-flex min-h-[34px] items-center gap-1 whitespace-nowrap rounded-xl border px-2 py-1.5 text-xs font-semibold transition sm:min-h-0 sm:gap-1.5 sm:px-2.5 ${
                   isLiveSupabaseSession
                     ? "border-white/10 bg-[#111622] text-slate-200 hover:border-white/20 hover:bg-white/8"
                     : "border-emerald-500/35 bg-emerald-500/12 text-emerald-200 hover:border-emerald-400/50 hover:bg-emerald-500/20"
@@ -283,6 +297,14 @@ export function DailydexApp() {
                     >
                       <User className="h-3.5 w-3.5 text-emerald-400" />
                       Profile &amp; Settings
+                    </Link>
+                    <Link
+                      href="/guide"
+                      onClick={() => setAccountMenuOpen(false)}
+                      className="flex items-center gap-2 rounded-xl px-3 py-2 text-xs text-slate-200 transition hover:bg-white/8"
+                    >
+                      <BookOpen className="h-3.5 w-3.5 text-sky-400" />
+                      Guide &amp; Shortcuts
                     </Link>
                     {isAdmin && (
                       <Link
@@ -409,14 +431,33 @@ export function DailydexApp() {
                   )}
                 </div>
 
-                {!isToday && (
-                  <span className="text-xs text-slate-400">
-                    Viewing archive for{" "}
-                    <strong className="text-slate-200">
-                      {formatShortDate(selectedDate)}
-                    </strong>
-                  </span>
-                )}
+                <div className="flex items-center gap-2.5">
+                  {!isToday && (
+                    <span className="text-xs text-slate-400">
+                      Viewing archive for{" "}
+                      <strong className="text-slate-200">
+                        {formatShortDate(selectedDate)}
+                      </strong>
+                    </span>
+                  )}
+                  {isLiveSupabaseSession && (
+                    <button
+                      type="button"
+                      disabled={isRefreshing}
+                      onClick={async () => {
+                        const ok = await refreshCloudData();
+                        if (ok) showToast("Synced latest scores & friends");
+                      }}
+                      title="Sync latest scores & friend updates"
+                      aria-label="Sync latest scores and friend updates"
+                      className="inline-flex h-8 w-8 items-center justify-center rounded-xl border border-white/10 bg-[#111622] text-slate-400 transition hover:border-white/20 hover:bg-white/8 hover:text-white disabled:opacity-60"
+                    >
+                      <RefreshCw
+                        className={`h-3.5 w-3.5 ${isRefreshing ? "animate-spin text-emerald-400" : ""}`}
+                      />
+                    </button>
+                  )}
+                </div>
               </div>
             )}
 

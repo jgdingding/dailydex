@@ -1,6 +1,13 @@
 import type { DailyEntry, GameDefinition } from "@/types/dailydex";
 import { addDays, getLastNDays } from "@/lib/utils/date";
 
+export interface RankBreakdown {
+  bestRank: string | null;
+  geniusCount: number;
+  queenBeeCount: number;
+  counts: Record<string, number>;
+}
+
 export interface GameStats {
   gameId: string;
   plays: number;
@@ -11,6 +18,7 @@ export interface GameStats {
   averageScore: number | null;
   bestScore: number | null;
   averageNormalized: number | null;
+  rankBreakdown?: RankBreakdown;
   recentEntries: DailyEntry[];
 }
 
@@ -51,6 +59,25 @@ export function computeOverallStreak(
   }
 
   return { current, best };
+}
+
+function extractEntryRank(
+  entry: DailyEntry,
+  rankOptions?: string[]
+): string | null {
+  const metaRank = entry.metadata?.rank;
+  if (typeof metaRank === "string" && metaRank.trim()) {
+    return metaRank.trim();
+  }
+  const orderedOptions = [...(rankOptions ?? [])].sort(
+    (a, b) => b.length - a.length
+  );
+  for (const opt of orderedOptions) {
+    if (entry.scoreDisplay.toLowerCase().includes(opt.toLowerCase())) {
+      return opt;
+    }
+  }
+  return null;
 }
 
 export function computeGameStats(
@@ -105,6 +132,40 @@ export function computeGameStats(
       ? Math.round(normScores.reduce((a, b) => a + b, 0) / normScores.length)
       : null;
 
+  let rankBreakdown: RankBreakdown | undefined;
+  if (game.scoringKind === "rank") {
+    const counts: Record<string, number> = {};
+    let bestRank: string | null = null;
+    let bestIdx = -1;
+    let geniusCount = 0;
+    let queenBeeCount = 0;
+    const options = game.rankOptions ?? [];
+
+    for (const entry of gameEntries) {
+      const rank = extractEntryRank(entry, options);
+      if (!rank) continue;
+      counts[rank] = (counts[rank] ?? 0) + 1;
+      const lower = rank.toLowerCase();
+      if (lower === "genius") geniusCount += 1;
+      if (lower === "queen bee") queenBeeCount += 1;
+
+      const optIdx = options.findIndex((o) => o.toLowerCase() === lower);
+      if (optIdx > bestIdx) {
+        bestIdx = optIdx;
+        bestRank = options[optIdx];
+      } else if (bestRank === null) {
+        bestRank = rank;
+      }
+    }
+
+    rankBreakdown = {
+      bestRank,
+      geniusCount,
+      queenBeeCount,
+      counts,
+    };
+  }
+
   return {
     gameId: game.id,
     plays,
@@ -115,6 +176,7 @@ export function computeGameStats(
     averageScore,
     bestScore,
     averageNormalized,
+    ...(rankBreakdown ? { rankBreakdown } : {}),
     recentEntries: gameEntries.slice(-14),
   };
 }

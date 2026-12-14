@@ -264,23 +264,26 @@ export function MobileShareSetupCard() {
           <div className="space-y-4 rounded-xl border border-white/8 bg-[#0b0f18] p-4 text-xs leading-relaxed text-slate-300">
             {/* iOS Mode Toggle: Silent Background vs Open Safari */}
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <div className="inline-grid grid-cols-2 gap-1 rounded-xl border border-white/10 bg-[#090b10] p-1">
+              <div className="grid w-full grid-cols-2 gap-1 rounded-xl border border-white/10 bg-[#090b10] p-1 sm:inline-grid sm:w-auto">
                 <button
                   type="button"
                   onClick={() => setIosMode("silent")}
-                  className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-[11px] font-semibold transition ${
+                  className={`inline-flex items-center justify-center gap-1.5 whitespace-nowrap rounded-lg px-2.5 py-1.5 text-[11px] font-semibold transition sm:px-3 ${
                     iosMode === "silent"
                       ? "bg-emerald-500/20 text-emerald-200"
                       : "text-slate-400 hover:text-white"
                   }`}
                 >
-                  <Sparkles className="h-3 w-3" />
-                  Silent Background (Recommended)
+                  <Sparkles className="h-3 w-3 shrink-0" />
+                  <span>
+                    Silent Background
+                    <span className="hidden sm:inline"> (Recommended)</span>
+                  </span>
                 </button>
                 <button
                   type="button"
                   onClick={() => setIosMode("safari")}
-                  className={`rounded-lg px-3 py-1.5 text-[11px] font-semibold transition ${
+                  className={`inline-flex items-center justify-center whitespace-nowrap rounded-lg px-2.5 py-1.5 text-[11px] font-semibold transition sm:px-3 ${
                     iosMode === "safari"
                       ? "bg-white/12 text-white"
                       : "text-slate-400 hover:text-white"
