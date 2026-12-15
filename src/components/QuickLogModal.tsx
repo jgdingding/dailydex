@@ -84,6 +84,8 @@ export function QuickLogModal({
 
   if (!game) return null;
 
+  const maxDateKey = addDays(todayKey, 1);
+
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
 
@@ -316,7 +318,7 @@ export function QuickLogModal({
                 id="quick-log-date"
                 type="date"
                 required
-                max={todayKey}
+                max={maxDateKey}
                 value={date}
                 onChange={(e) => setDate(e.target.value)}
                 className="rounded-lg border border-white/15 bg-[#090b10] px-2.5 py-1.5 text-xs text-slate-100"
@@ -345,13 +347,13 @@ export function QuickLogModal({
                 )}
                 <button
                   type="button"
-                  disabled={date >= todayKey}
+                  disabled={date >= maxDateKey}
                   onClick={() => {
                     const next = addDays(
                       isValidDateKey(date) ? date : todayKey,
                       1
                     );
-                    if (next <= todayKey) setDate(next);
+                    if (next <= maxDateKey) setDate(next);
                   }}
                   className="rounded-lg border border-white/10 bg-white/[0.04] px-2.5 py-1 text-[11px] font-medium text-slate-300 transition hover:bg-white/10 hover:text-white disabled:opacity-40"
                 >

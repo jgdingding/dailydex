@@ -59,6 +59,7 @@ export function DailydexApp() {
     localMigrationCount,
     migrateLocalDataToCloud,
     todayKey,
+    entries,
     currentUser,
     signOut,
   } = useDailydex();
@@ -84,14 +85,16 @@ export function DailydexApp() {
     }
   }, [todayKey, prevTodayKey]);
 
-  // M9 fix: validate /?date=YYYY-MM-DD strictly and clamp to todayKey
+  const tomorrowKey = addDays(todayKey, 1);
+
+  // M9 fix: validate /?date=YYYY-MM-DD strictly and allow up to +1d (tomorrow) for early-timezone drops
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
     const d = params.get("date");
-    if (d && isValidDateKey(d) && d <= todayKey) {
+    if (d && isValidDateKey(d) && d <= tomorrowKey) {
       setSelectedDate(d);
     }
-  }, [todayKey]);
+  }, [tomorrowKey]);
 
   const showToast = (input: string | ToastPayload) => {
     if (typeof input === "string") {
@@ -121,7 +124,9 @@ export function DailydexApp() {
   }, []);
 
   const isToday = selectedDate === todayKey;
-  const isAtOrAfterToday = selectedDate >= todayKey;
+  const isTomorrow = selectedDate > todayKey;
+  const isAtMaxDate = selectedDate >= tomorrowKey;
+  const hasTomorrowEntries = entries.some((e) => e.date === tomorrowKey);
 
   const navItems: Array<{ id: TabId; label: string; icon: React.ElementType }> =
     [
@@ -414,11 +419,22 @@ export function DailydexApp() {
                   <button
                     type="button"
                     onClick={() => setSelectedDate((d) => addDays(d, 1))}
-                    disabled={isAtOrAfterToday}
-                    className="flex h-9 w-9 items-center justify-center rounded-lg text-slate-400 transition hover:bg-white/8 hover:text-white disabled:cursor-not-allowed disabled:opacity-30 sm:h-7 sm:w-7"
+                    disabled={isAtMaxDate}
+                    title={
+                      isToday && hasTomorrowEntries
+                        ? `View tomorrow (${formatShortDate(tomorrowKey)}) — early scores logged`
+                        : "Next day"
+                    }
+                    className="relative flex h-9 w-9 items-center justify-center rounded-lg text-slate-400 transition hover:bg-white/8 hover:text-white disabled:cursor-not-allowed disabled:opacity-30 sm:h-7 sm:w-7"
                     aria-label="Next day"
                   >
                     <ChevronRight className="h-4 w-4" />
+                    {isToday && hasTomorrowEntries && (
+                      <span
+                        aria-hidden="true"
+                        className="absolute right-1.5 top-1.5 h-1.5 w-1.5 rounded-full bg-emerald-400 sm:right-1 sm:top-1"
+                      />
+                    )}
                   </button>
                   {!isToday && (
                     <button
@@ -434,10 +450,24 @@ export function DailydexApp() {
                 <div className="flex items-center gap-2.5">
                   {!isToday && (
                     <span className="text-xs text-slate-400">
-                      Viewing archive for{" "}
-                      <strong className="text-slate-200">
-                        {formatShortDate(selectedDate)}
-                      </strong>
+                      {isTomorrow ? (
+                        <>
+                          Viewing tomorrow —{" "}
+                          <strong className="text-sky-300">
+                            {formatShortDate(selectedDate)}
+                          </strong>{" "}
+                          <span className="hidden sm:inline text-slate-500">
+                            (early release)
+                          </span>
+                        </>
+                      ) : (
+                        <>
+                          Viewing archive for{" "}
+                          <strong className="text-slate-200">
+                            {formatShortDate(selectedDate)}
+                          </strong>
+                        </>
+                      )}
                     </span>
                   )}
                   {isLiveSupabaseSession && (
