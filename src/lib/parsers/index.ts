@@ -26,6 +26,8 @@ export const PUZZLE_DATE_ANCHORS: Record<
   perceptle: { number: 147, date: "2026-12-11" },
   "more-less": { number: 467, date: "2026-12-08" },
   krillion: { number: 150, date: "2026-12-12" },
+  noillirk: { number: 61, date: "2026-12-15" },
+  kabloom: { number: 51, date: "2026-12-15" },
   redactle: { number: 1704, date: "2026-12-05" },
   "nyt-wordle": { number: 0, date: "2021-06-19" },
   "nyt-connections": { number: 1, date: "2023-06-12" },
@@ -587,6 +589,119 @@ const PARSERS: GameParser[] = [
           scoreValue !== null ? clamp((scoreValue / 500) * 100, 15, 100) : null,
         emojiGrid: emojiLine || undefined,
         rawText: text.trim(),
+      };
+    },
+  },
+
+  // 7b. Noillirk (reverse Krillion — 10 crowd-answer prompts climbing up to 10,000m)
+  {
+    gameId: "noillirk",
+    match: (text) =>
+      /\bnoillirk\b/i.test(text) || /noillirk\.com/i.test(text),
+    parse: (text, refDate) => {
+      const lines = extractLines(text);
+      const numMatch = text.match(/noillirk\s*#?(\d+)/i);
+      const metersMatch = text.match(/([\d,]+)\s*m\b/i);
+      const kmMatch = !metersMatch ? text.match(/([\d.]+)\s*km\b/i) : null;
+      const meters = metersMatch
+        ? Number(metersMatch[1].replace(/,/g, ""))
+        : kmMatch
+          ? Math.round(Number(kmMatch[1]) * 1000)
+          : null;
+
+      const emojiIdx = lines.findIndex((l) =>
+        /[🟡🔵🟠🟣🟢🔴⚪⚫]{3,}/u.test(l)
+      );
+      const emojiLine = emojiIdx >= 0 ? lines[emojiIdx] : "";
+
+      // Text lines between header and emoji grid (altitude tier, e.g. "Everest Height")
+      // and after emoji grid (awarded title, e.g. "Mind Reader")
+      const headerIdx = lines.findIndex((l) => /noillirk/i.test(l));
+      const altitudeLabel =
+        emojiIdx > headerIdx + 1
+          ? lines[headerIdx + 1]
+          : undefined;
+      const titleLine =
+        emojiIdx >= 0 &&
+        emojiIdx + 1 < lines.length &&
+        !/https?:\/\/|noillirk\.com/i.test(lines[emojiIdx + 1])
+          ? lines[emojiIdx + 1]
+          : undefined;
+
+      // 10 prompts × 1,000m max = 10,000m (scales dynamically if emoji count differs)
+      const promptCount = emojiLine
+        ? (emojiLine.match(/[🟡🔵🟠🟣🟢🔴⚪⚫]/gu) ?? []).length
+        : 0;
+      const scoreMax = promptCount >= 7 ? promptCount * 1000 : 10000;
+
+      return {
+        gameId: "noillirk",
+        parserMode: "built-in",
+        confidence: 0.99,
+        date: extractDateFromText(text, refDate),
+        puzzleNumber: numMatch?.[1],
+        outcome: "none",
+        scoreValue: meters,
+        scoreMax,
+        scoreDisplay:
+          meters !== null ? `${meters.toLocaleString("en-US")}m` : "Logged",
+        normalizedScore:
+          meters !== null ? clamp((meters / scoreMax) * 100) : null,
+        emojiGrid: emojiLine || undefined,
+        rawText: text.trim(),
+        metadata: {
+          ...(altitudeLabel ? { altitude: altitudeLabel } : {}),
+          ...(titleLine ? { title: titleLine } : {}),
+        },
+      };
+    },
+  },
+
+  // 7c. Kabloom (8-question daily volcano trivia climb, X/8)
+  {
+    gameId: "kabloom",
+    match: (text) => /\bkabloom\b/i.test(text) || /kabloom\.io/i.test(text),
+    parse: (text, refDate) => {
+      const lines = extractLines(text);
+      const headerLine =
+        lines.find((l) => /kabloom/i.test(l)) ?? lines[0] ?? text;
+      const numMatch = headerLine.match(/kabloom\s*#?(\d+)/i);
+      const fracMatch = stripDatesForScoreParsing(headerLine).match(
+        /\b(\d+)\s*\/\s*(\d+)\b/
+      );
+      const scoreValue = fracMatch ? Number(fracMatch[1]) : null;
+      const scoreMax = fracMatch ? Number(fracMatch[2]) : 8;
+
+      const rankMatch = headerLine.match(
+        /\b\d+\s*\/\s*\d+[ \t]*[·•|-][ \t]*([^\n]+)$/
+      );
+      const rank = rankMatch?.[1]?.trim() || undefined;
+
+      const emojiLine =
+        lines.find((l) => /[🟩🟥🟨🟧⬛⬜]{3,}/u.test(l)) ?? "";
+      const pctMatch = text.match(/(\d+(?:\.\d+)?)%/);
+
+      return {
+        gameId: "kabloom",
+        parserMode: "built-in",
+        confidence: 0.99,
+        date: extractDateFromText(text, refDate),
+        puzzleNumber: numMatch?.[1],
+        outcome: "none",
+        scoreValue,
+        scoreMax,
+        scoreDisplay:
+          scoreValue !== null ? `${scoreValue}/${scoreMax}` : "Logged",
+        normalizedScore:
+          scoreValue !== null && scoreMax > 0
+            ? clamp((scoreValue / scoreMax) * 100)
+            : null,
+        emojiGrid: emojiLine || undefined,
+        rawText: text.trim(),
+        metadata: {
+          ...(rank ? { rank } : {}),
+          ...(pctMatch ? { topPercent: Number(pctMatch[1]) } : {}),
+        },
       };
     },
   },

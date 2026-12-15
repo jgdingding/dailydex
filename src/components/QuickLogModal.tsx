@@ -181,6 +181,8 @@ export function QuickLogModal({
                 : clampScore((parsed / 6) * 70);
           } else if (game.id === "krillion") {
             normalizedScore = clampScore((parsed / 500) * 100);
+          } else if (game.id === "noillirk") {
+            normalizedScore = clampScore((parsed / 10000) * 100);
           } else {
             normalizedScore = clampScore(
               parsed <= 100 ? parsed : (parsed / 1000) * 100

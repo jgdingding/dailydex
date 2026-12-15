@@ -244,6 +244,77 @@ Play Today's Game: https://less.gg/moreless`,
     expect(res!.emojiGrid).toBe("🦑🫧🐟🏮🦑🦑🦑");
   });
 
+  it("parses Noillirk and Kabloom with scores, emojis, metadata, and Dec 15 backfill anchors", () => {
+    const dec14 = new Date(2026, 11, 14);
+    const dec15 = new Date(2026, 11, 15);
+
+    const noillirk = parseGameShareText(
+      `Noillirk #61 · 8,600m
+Everest Height
+🟡🟡🟡🟡🔵🔵🟡🟠🟣🟠
+Mind Reader`,
+      dec14,
+      BUILT_IN_GAMES
+    );
+    expect(noillirk).not.toBeNull();
+    expect(noillirk!.gameId).toBe("noillirk");
+    expect(noillirk!.parserMode).toBe("built-in");
+    expect(noillirk!.puzzleNumber).toBe("61");
+    expect(noillirk!.date).toBe("2026-12-15");
+    expect(noillirk!.outcome).toBe("none");
+    expect(noillirk!.scoreValue).toBe(8600);
+    expect(noillirk!.scoreMax).toBe(10000);
+    expect(noillirk!.scoreDisplay).toBe("8,600m");
+    expect(noillirk!.normalizedScore).toBe(86);
+    expect(noillirk!.emojiGrid).toBe("🟡🟡🟡🟡🔵🔵🟡🟠🟣🟠");
+    expect(noillirk!.metadata?.altitude).toBe("Everest Height");
+    expect(noillirk!.metadata?.title).toBe("Mind Reader");
+
+    // Backfill earlier Noillirk puzzle number
+    const oldNoillirk = parseGameShareText(
+      `Noillirk #58 · 5,200m\n🟡🟡🟠🟠🟣🟣🟣🟠🔵🔵`,
+      dec15,
+      BUILT_IN_GAMES
+    );
+    expect(oldNoillirk?.date).toBe("2026-12-12");
+    expect(oldNoillirk?.scoreValue).toBe(5200);
+    expect(oldNoillirk?.normalizedScore).toBe(52);
+
+    const kabloom = parseGameShareText(
+      `Kabloom #51 🌋 8/8 · Golden Summit
+🟩🟩🟩🟩🟩🟩🟩🟩
+Not one answer wasted. Only 12% reached the top.
+kabloom.io`,
+      dec14,
+      BUILT_IN_GAMES
+    );
+    expect(kabloom).not.toBeNull();
+    expect(kabloom!.gameId).toBe("kabloom");
+    expect(kabloom!.parserMode).toBe("built-in");
+    expect(kabloom!.puzzleNumber).toBe("51");
+    expect(kabloom!.date).toBe("2026-12-15");
+    expect(kabloom!.outcome).toBe("none");
+    expect(kabloom!.scoreValue).toBe(8);
+    expect(kabloom!.scoreMax).toBe(8);
+    expect(kabloom!.scoreDisplay).toBe("8/8");
+    expect(kabloom!.normalizedScore).toBe(100);
+    expect(kabloom!.emojiGrid).toBe("🟩🟩🟩🟩🟩🟩🟩🟩");
+    expect(kabloom!.metadata?.rank).toBe("Golden Summit");
+    expect(kabloom!.metadata?.topPercent).toBe(12);
+
+    // Backfill earlier Kabloom partial score
+    const oldKabloom = parseGameShareText(
+      `Kabloom #49 🌋 5/8 · Halfway Ridge\n🟩🟩🟩🟩🟩🟥⬛⬛\nkabloom.io`,
+      dec15,
+      BUILT_IN_GAMES
+    );
+    expect(oldKabloom?.date).toBe("2026-12-13");
+    expect(oldKabloom?.scoreValue).toBe(5);
+    expect(oldKabloom?.scoreMax).toBe(8);
+    expect(oldKabloom?.scoreDisplay).toBe("5/8");
+    expect(oldKabloom?.normalizedScore).toBe(63);
+  });
+
   it("parses Minute Cryptic with date, clue, hints, and par delta", () => {
     const res = parseGameShareText(
       `Minute Cryptic - 8 December, 2026
