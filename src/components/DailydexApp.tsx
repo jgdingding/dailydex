@@ -60,6 +60,7 @@ export function DailydexApp() {
     migrateLocalDataToCloud,
     todayKey,
     entries,
+    myEntries,
     currentUser,
     signOut,
   } = useDailydex();
@@ -125,8 +126,12 @@ export function DailydexApp() {
 
   const isToday = selectedDate === todayKey;
   const isTomorrow = selectedDate > todayKey;
-  const isAtMaxDate = selectedDate >= tomorrowKey;
-  const hasTomorrowEntries = entries.some((e) => e.date === tomorrowKey);
+  const hasTomorrowEntries =
+    activeTab === "friends"
+      ? entries.some((e) => e.date === tomorrowKey)
+      : myEntries.some((e) => e.date === tomorrowKey);
+  const maxNavDate = hasTomorrowEntries ? tomorrowKey : todayKey;
+  const isAtMaxDate = selectedDate >= maxNavDate;
 
   const navItems: Array<{ id: TabId; label: string; icon: React.ElementType }> =
     [
